@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 应用图标前景：一本打开的书 + 太阳 + 书签（安全区 66x66dp 内） -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- 太阳 -->
+    <path
+        android:fillColor="#F2C35B"
+        android:pathData="M54,21.5 a5,5 0 1,0 0,10 a5,5 0 1,0 0,-10 Z" />
+
+    <!-- 左页 -->
+    <path
+        android:fillColor="#FBF8F1"
+        android:pathData="M30,43 C36,39 45,37 54,38 L54,72 C45,71 36,72 30,76 Z" />
+
+    <!-- 右页 -->
+    <path
+        android:fillColor="#FBF8F1"
+        android:pathData="M54,38 C63,37 72,39 78,43 L78,76 C72,72 63,71 54,72 Z" />
+
+    <!-- 书脊阴影 -->
+    <path
+        android:fillColor="#D9D0BA"
+        android:pathData="M53.2,38 L54.8,38 L54.8,72 L53.2,72 Z" />
+
+    <!-- 左页文字线 -->
+    <path
+        android:fillColor="#8FAE95"
+        android:pathData="M35,47 L49,47 L49,50 L35,50 Z" />
+    <path
+        android:fillColor="#8FAE95"
+        android:pathData="M35,53 L49,53 L49,56 L35,56 Z" />
+    <path
+        android:fillColor="#8FAE95"
+        android:pathData="M35,59 L44,59 L44,62 L35,62 Z" />
+
+    <!-- 右页文字线 -->
+    <path
+        android:fillColor="#8FAE95"
+        android:pathData="M59,47 L73,47 L73,50 L59,50 Z" />
+    <path
+        android:fillColor="#8FAE95"
+        android:pathData="M59,53 L73,53 L73,56 L59,56 Z" />
+
+    <!-- 红色书签 -->
+    <path
+        android:fillColor="#E07856"
+        android:pathData="M64,54 L69,54 L69,66 L66.5,63.4 L64,66 Z" />
+</vector>

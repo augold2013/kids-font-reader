@@ -1,0 +1,116 @@
+package com.kidsreader.app.domain
+
+import com.kidsreader.app.ai.AiError
+import com.kidsreader.app.core.model.IpaAccent
+import com.kidsreader.app.core.model.Language
+
+enum class GenType(val label: String) {
+    SENTENCE("单句"),
+    ARTICLE("文章"),
+}
+
+enum class LengthUnit(val labelZh: String, val labelEn: String) {
+    SENTENCES("句子数", "句子数"),
+    CHARS("字数", "字数"),
+    WORDS("字数", "单词数"),
+}
+
+/** 一次生成任务的完整快照（可原样用于「重新生成」）。 */
+data class GenRequest(
+    val language: Language,
+    val libraryId: String,
+    val libraryName: String,
+    val entries: List<String>,
+    val allowOutOfLibrary: Boolean,
+    val targetRatio: Double,
+    val genType: GenType,
+    val lengthUnit: LengthUnit,
+    val targetValue: Int,
+    val topic: String = "",
+    val ipaAccent: IpaAccent = IpaAccent.AMERICAN,
+) {
+    /** 实际生效的字库外目标比例：完全模式恒为 0，允许模式限制在 0–30%。 */
+    val effectiveRatioTarget: Double
+        get() = if (allowOutOfLibrary) targetRatio.coerceIn(0.0, MAX_OUT_RATIO) else 0.0
+
+    /** 目标比例为 0（或完全模式）时等同于「零字库外内容」。 */
+    val zeroTolerance: Boolean get() = effectiveRatioTarget <= 0.0
+
+    /** 允许模式且目标比例 > 0 时，才需要模型为字库外条目提供读音/音标。 */
+    val needsReadings: Boolean get() = allowOutOfLibrary && targetRatio > 0.0
+
+    val unitLabel: String
+        get() = when (lengthUnit) {
+            LengthUnit.SENTENCES -> "句"
+            LengthUnit.CHARS -> "字"
+            LengthUnit.WORDS -> "词"
+        }
+
+    companion object {
+        const val MAX_OUT_RATIO = 0.30
+    }
+}
+
+/** 解析后的模型输出（客户端权威校验的对象）。 */
+data class ParsedOutput(
+    val title: String,
+    val paragraphs: List<String>,
+    val readings: Map<String, String>,
+) {
+    val body: String get() = paragraphs.joinToString("\n")
+}
+
+data class OutItem(
+    val text: String,
+    val count: Int,
+    val reading: String?,
+)
+
+data class ValidationIssue(
+    val code: String,
+    val message: String,
+)
+
+data class GenStats(
+    val unitCount: Int,
+    val sentenceCount: Int,
+    val countedTotal: Int,
+    val outOfLibCount: Int,
+    val ratio: Double,
+    val targetRatio: Double,
+    val ratioMet: Boolean,
+    val lengthMet: Boolean,
+    val titleOutCount: Int,
+)
+
+data class ValidationReport(
+    val passed: Boolean,
+    val issues: List<ValidationIssue>,
+    val stats: GenStats,
+    val bodyOutItems: List<OutItem>,
+    val titleOutItems: List<OutItem>,
+)
+
+sealed interface GenerationOutcome {
+    val request: GenRequest
+
+    data class Success(
+        override val request: GenRequest,
+        val output: ParsedOutput,
+        val report: ValidationReport,
+        val attempts: Int,
+    ) : GenerationOutcome
+
+    data class Failed(
+        override val request: GenRequest,
+        val output: ParsedOutput?,
+        val report: ValidationReport?,
+        val issues: List<String>,
+        val attempts: Int,
+    ) : GenerationOutcome
+
+    data class Error(
+        override val request: GenRequest,
+        val error: AiError,
+    ) : GenerationOutcome
+}
