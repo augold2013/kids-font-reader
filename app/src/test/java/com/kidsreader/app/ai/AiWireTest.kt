@@ -93,4 +93,24 @@ class AiWireTest {
         val long = "x".repeat(500)
         assertEquals(300, AiWire.extractErrorMessage(long).length)
     }
+
+    @Test
+    fun deepSeekHost_detection() {
+        assertTrue(AiWire.isDeepSeekHost("https://api.deepseek.com/v1"))
+        assertTrue(AiWire.isDeepSeekHost("https://api.deepseek.com"))
+        assertTrue(AiWire.isDeepSeekHost("  https://API.DEEPSEEK.COM:443/v1  "))
+        assertFalse(AiWire.isDeepSeekHost("https://api.openai.com/v1"))
+        assertFalse(AiWire.isDeepSeekHost("https://notdeepseek.com/v1"))
+        assertFalse(AiWire.isDeepSeekHost("api.deepseek.com/v1"))
+    }
+
+    @Test
+    fun deepSeekThinkingDisabled_onlyForNewModels() {
+        assertTrue(AiWire.shouldDisableThinking("https://api.deepseek.com/v1", "deepseek-flash"))
+        assertTrue(AiWire.shouldDisableThinking("https://api.deepseek.com/v1", "deepseek-v4-pro"))
+        assertFalse(AiWire.shouldDisableThinking("https://api.deepseek.com/v1", "deepseek-chat"))
+        assertFalse(AiWire.shouldDisableThinking("https://api.deepseek.com/v1", "deepseek-reasoner"))
+        assertFalse(AiWire.shouldDisableThinking("https://api.openai.com/v1", "deepseek-flash"))
+        assertFalse(AiWire.shouldDisableThinking("https://api.deepseek.com/v1", ""))
+    }
 }

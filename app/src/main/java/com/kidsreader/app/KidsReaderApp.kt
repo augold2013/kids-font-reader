@@ -7,6 +7,7 @@ import com.kidsreader.app.core.layout.AnnotatedDocumentBuilder
 import com.kidsreader.app.core.text.IpaProvider
 import com.kidsreader.app.core.text.PinyinProvider
 import com.kidsreader.app.data.AppDatabase
+import com.kidsreader.app.data.ArticleRepository
 import com.kidsreader.app.data.HistoryRepository
 import com.kidsreader.app.data.LibraryRepository
 import com.kidsreader.app.data.PrefsStore
@@ -21,6 +22,7 @@ class AppContainer(context: Context) {
     val generationEngine = GenerationEngine(aiClient)
     val repository = LibraryRepository(db, prefs)
     val historyRepository = HistoryRepository(db)
+    val articleRepository = ArticleRepository(db)
     val pinyinProvider = PinyinProvider()
     val ipaProvider = IpaProvider()
     val annotatedDocumentBuilder = AnnotatedDocumentBuilder(pinyinProvider, ipaProvider)

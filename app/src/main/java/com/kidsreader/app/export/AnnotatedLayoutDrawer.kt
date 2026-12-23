@@ -85,7 +85,7 @@ object AnnotatedLayoutDrawer {
                 topY = line.bodyTop + deltaY,
                 sizeSp = baseSizeSp,
                 bold = baseBold,
-                color = baseColor,
+                color = token.colorArgb ?: baseColor,
             )
             val annotation = token.annotation
             if (!annotation.isNullOrBlank()) {

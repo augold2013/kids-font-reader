@@ -19,6 +19,30 @@ data class HistoryEntry(
     val attempts: Int,
     val request: GenRequest,
     val output: ParsedOutput,
+    /** 通过「视为合格文章」手动接受（本地校验原本未通过）。 */
+    val acceptedManually: Boolean = false,
+) {
+    val displayTitle: String get() = title.trim().ifEmpty { "（无标题）" }
+}
+
+/** 文章库（用户创建的收藏夹，用于归集历史记录中保存下来的文章）。 */
+data class ArticleCollection(
+    val id: String,
+    val name: String,
+    val articleCount: Int,
+    val createdAt: Long,
+)
+
+/** 文章库里保存的一篇文章快照（含当时的生成参数，可在结果页按原样式回看）。 */
+data class SavedArticle(
+    val id: Long,
+    val collectionId: String,
+    val createdAt: Long,
+    val title: String,
+    val attempts: Int,
+    val acceptedManually: Boolean,
+    val request: GenRequest,
+    val output: ParsedOutput,
 ) {
     val displayTitle: String get() = title.trim().ifEmpty { "（无标题）" }
 }

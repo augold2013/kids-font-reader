@@ -38,6 +38,15 @@ class GenerationEngine(private val client: ChatCompleter) {
                     jsonMode = true,
                 )
             } catch (e: AiException) {
+                // 模型返回空内容（如 DeepSeek JSON 模式把非 JSON 输出替换为空格）：把原因回灌后自动重试，
+                // 仍失败再返回错误；其余错误（Key 无效、额度不足等）直接返回，不浪费重试次数。
+                if (e.error is AiError.EmptyResponse && attempt < maxAttempts) {
+                    feedback = listOf(
+                        "上一次模型返回了空内容。请直接输出一个合法 JSON 对象（包含 title、body、readings 字段），" +
+                            "不要输出任何解释文字或 Markdown 代码块，字符串内不要出现真实换行。",
+                    )
+                    continue
+                }
                 return GenerationOutcome.Error(request, e.error)
             } catch (e: CancellationException) {
                 throw e

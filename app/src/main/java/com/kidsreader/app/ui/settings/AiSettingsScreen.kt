@@ -68,7 +68,7 @@ import kotlin.math.roundToInt
 private data class ProviderPreset(val name: String, val baseUrl: String, val model: String)
 
 private val PRESETS = listOf(
-    ProviderPreset("DeepSeek", "https://api.deepseek.com/v1", "deepseek-chat"),
+    ProviderPreset("DeepSeek", "https://api.deepseek.com/v1", "deepseek-flash"),
     ProviderPreset("OpenAI", "https://api.openai.com/v1", "gpt-4o-mini"),
     ProviderPreset("通义千问", "https://dashscope.aliyuncs.com/compatible-mode/v1", "qwen-plus"),
     ProviderPreset("MiniMax", "https://api.minimax.cn/v1", "MiniMax-M4"),
@@ -245,7 +245,7 @@ fun AiSettingsScreen(container: AppContainer, onBack: () -> Unit) {
             onValueChange = { model = it; saveMessage = null },
             modifier = Modifier.fillMaxWidth(),
             label = { Text("模型名") },
-            placeholder = { Text("如 deepseek-chat / MiniMax-M4 / glm-4.7-flash / kimi-k3.1-pro", fontSize = 14.sp) },
+            placeholder = { Text("如 deepseek-flash / MiniMax-M4 / glm-4.7-flash / kimi-k3.1-pro", fontSize = 14.sp) },
             singleLine = true,
             shape = RoundedCornerShape(12.dp),
         )

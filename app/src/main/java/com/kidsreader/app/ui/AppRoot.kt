@@ -22,9 +22,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import com.kidsreader.app.KidsReaderApp
+import com.kidsreader.app.core.model.SavedArticle
 import com.kidsreader.app.domain.GenRequest
-import com.kidsreader.app.domain.GeneratorValidator
 import com.kidsreader.app.domain.GenerationOutcome
+import com.kidsreader.app.domain.GeneratorValidator
+import com.kidsreader.app.ui.article.ArticleLibraryListScreen
+import com.kidsreader.app.ui.article.ArticleListScreen
 import com.kidsreader.app.ui.generate.GenResultScreen
 import com.kidsreader.app.ui.generate.GenerateSetupScreen
 import com.kidsreader.app.ui.history.HistoryScreen
@@ -41,8 +44,11 @@ sealed interface Screen {
         val request: GenRequest,
         val outcome: GenerationOutcome,
         val saveHistory: Boolean = true,
+        val readingNote: String? = null,
     ) : Screen
     data object History : Screen
+    data object ArticleLibraries : Screen
+    data class ArticleList(val collectionId: String, val collectionName: String) : Screen
     data object Settings : Screen
 }
 
@@ -97,6 +103,7 @@ fun KidsReaderRoot() {
                     onOpenLibrary = { id -> push(Screen.LibraryEdit(id)) },
                     onGenerate = { push(Screen.Generate) },
                     onHistory = { push(Screen.History) },
+                    onArticles = { push(Screen.ArticleLibraries) },
                     onSettings = { push(Screen.Settings) },
                 )
 
@@ -119,11 +126,13 @@ fun KidsReaderRoot() {
                     initialRequest = current.request,
                     initialOutcome = current.outcome,
                     saveHistory = current.saveHistory,
+                    readingNote = current.readingNote,
                     onBack = { pop() },
                 )
 
                 Screen.History -> HistoryScreen(
                     repo = container.historyRepository,
+                    articleRepo = container.articleRepository,
                     onBack = { pop() },
                     onOpen = { entry ->
                         val report = GeneratorValidator.validate(entry.request, entry.output)
@@ -135,8 +144,44 @@ fun KidsReaderRoot() {
                                     output = entry.output,
                                     report = report,
                                     attempts = entry.attempts,
+                                    acceptedManually = entry.acceptedManually,
                                 ),
                                 saveHistory = false,
+                                readingNote = "历史记录回看",
+                            ),
+                        )
+                    },
+                )
+
+                Screen.ArticleLibraries -> ArticleLibraryListScreen(
+                    repo = container.articleRepository,
+                    onBack = { pop() },
+                    onOpenCollection = { id ->
+                        val name = container.articleRepository.collections.value
+                            .firstOrNull { it.id == id }?.name ?: "文章库"
+                        push(Screen.ArticleList(id, name))
+                    },
+                )
+
+                is Screen.ArticleList -> ArticleListScreen(
+                    repo = container.articleRepository,
+                    collectionId = current.collectionId,
+                    collectionName = current.collectionName,
+                    onBack = { pop() },
+                    onOpen = { article: SavedArticle ->
+                        val report = GeneratorValidator.validate(article.request, article.output)
+                        push(
+                            Screen.GenResult(
+                                request = article.request,
+                                outcome = GenerationOutcome.Success(
+                                    request = article.request,
+                                    output = article.output,
+                                    report = report,
+                                    attempts = article.attempts,
+                                    acceptedManually = article.acceptedManually,
+                                ),
+                                saveHistory = false,
+                                readingNote = "文章库回看",
                             ),
                         )
                     },

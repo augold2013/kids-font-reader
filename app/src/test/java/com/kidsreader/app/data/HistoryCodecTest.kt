@@ -5,6 +5,7 @@ import com.kidsreader.app.core.model.Language
 import com.kidsreader.app.domain.GenRequest
 import com.kidsreader.app.domain.GenType
 import com.kidsreader.app.domain.LengthUnit
+import com.kidsreader.app.domain.LibrarySource
 import com.kidsreader.app.domain.ParsedOutput
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -50,6 +51,41 @@ class HistoryCodecTest {
         )
         val decoded = HistoryCodec.decodeOutput(HistoryCodec.encodeOutput(output))
         assertEquals(output, decoded)
+    }
+
+    @Test
+    fun requestRoundTripKeepsMultiLibrarySourcesWithColorAndAnnotate() {
+        val sources = listOf(
+            LibrarySource("lib-1", "一年級", listOf("小", "明"), colorArgb = 0xFF2B6CB0.toInt(), annotate = true),
+            LibrarySource("lib-2", "二年級", listOf("花", "草"), colorArgb = null, annotate = false),
+        )
+        val request = GenRequest(
+            language = Language.ZH,
+            libraryId = "lib-1,lib-2",
+            libraryName = "一年級、二年級",
+            entries = listOf("小", "明", "花", "草"),
+            allowOutOfLibrary = false,
+            targetRatio = 0.0,
+            genType = GenType.ARTICLE,
+            lengthUnit = LengthUnit.CHARS,
+            targetValue = 30,
+            sources = sources,
+        )
+        val decoded = HistoryCodec.decodeRequest(HistoryCodec.encodeRequest(request))
+        assertEquals(request, decoded)
+        assertEquals(sources, decoded.sources)
+    }
+
+    @Test
+    fun requestDecodeWithoutSourcesFallsBackToSingleLibrary() {
+        val legacy = """{"language":"zh","libraryId":"lib-old","libraryName":"旧库","entries":["小","鸟"]}"""
+        val decoded = HistoryCodec.decodeRequest(legacy)
+        assertTrue(decoded.sources.isEmpty())
+        val fallback = decoded.effectiveSources()
+        assertEquals(1, fallback.size)
+        assertEquals("lib-old", fallback[0].libraryId)
+        assertEquals(listOf("小", "鸟"), fallback[0].entries)
+        assertFalse(fallback[0].annotate)
     }
 
     @Test

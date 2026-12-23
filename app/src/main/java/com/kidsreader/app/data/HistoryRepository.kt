@@ -24,7 +24,7 @@ class HistoryRepository(private val db: AppDatabase) {
             db.readableDatabase.rawQuery(
                 """
                 SELECT id, created_at, language, library_name, title, ratio, target_ratio,
-                       ratio_met, attempts, request_json, output_json
+                       ratio_met, attempts, request_json, output_json, accepted
                 FROM history
                 ORDER BY created_at DESC, id DESC
                 """.trimIndent(),
@@ -47,6 +47,7 @@ class HistoryRepository(private val db: AppDatabase) {
                                 attempts = c.getInt(8),
                                 request = request,
                                 output = output,
+                                acceptedManually = c.getInt(11) != 0,
                             ),
                         )
                     } catch (e: Exception) {
@@ -73,6 +74,7 @@ class HistoryRepository(private val db: AppDatabase) {
                 put("attempts", outcome.attempts)
                 put("request_json", HistoryCodec.encodeRequest(outcome.request))
                 put("output_json", HistoryCodec.encodeOutput(outcome.output))
+                put("accepted", if (outcome.acceptedManually) 1 else 0)
             }
             db.writableDatabase.insertOrThrow("history", null, values)
         }

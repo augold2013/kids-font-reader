@@ -7,6 +7,7 @@ import com.kidsreader.app.core.text.PinyinProvider
 import com.kidsreader.app.domain.GenRequest
 import com.kidsreader.app.domain.GenType
 import com.kidsreader.app.domain.LengthUnit
+import com.kidsreader.app.domain.LibrarySource
 import com.kidsreader.app.domain.ParsedOutput
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -158,6 +159,95 @@ class AnnotatedDocumentBuilderTest {
         val doc = builder.build(out, req)
         val banana = doc.paragraphs.flatten().first { it.text == "banana" }
         assertEquals("bəˈnɑː.nə", banana.annotation)
+    }
+
+    @Test
+    fun multiLibraryAppliesPerLibraryColorAndAnnotateFlag() {
+        // 用可预测的假转写：每个字都返回 "pinyin"
+        val multiBuilder = AnnotatedDocumentBuilder(
+            pinyinProvider = PinyinProvider(engine = { text -> "pan" }),
+            ipaProvider = IpaProvider(),
+        )
+        val sources = listOf(
+            LibrarySource("lib-1", "一年级", listOf("小", "明"), colorArgb = 0xFFD24B3E.toInt(), annotate = true),
+            LibrarySource("lib-2", "二年级", listOf("鸟", "天"), colorArgb = 0xFF2B6CB0.toInt(), annotate = false),
+        )
+        val req = GenRequest(
+            language = Language.ZH,
+            libraryId = "lib-1,lib-2",
+            libraryName = "一年级、二年级",
+            entries = listOf("小", "明", "鸟", "天"),
+            allowOutOfLibrary = true,
+            targetRatio = 0.1,
+            genType = GenType.ARTICLE,
+            lengthUnit = LengthUnit.CHARS,
+            targetValue = 10,
+            sources = sources,
+        )
+        val out = ParsedOutput(
+            title = "小明",
+            paragraphs = listOf("小明看鸟天。"),
+            readings = emptyMap(),
+        )
+        val doc = multiBuilder.build(out, req)
+        val body = doc.paragraphs.flatten()
+        val xiao = body.first { it.text == "小" }
+        val ming = body.first { it.text == "明" }
+        val niao = body.first { it.text == "鸟" }
+        val tian = body.first { it.text == "天" }
+        // 一年级：红色 + 开启标注
+        assertEquals(0xFFD24B3E.toInt(), xiao.colorArgb)
+        assertEquals(0xFFD24B3E.toInt(), ming.colorArgb)
+        assertTrue(xiao.annotation != null)
+        assertTrue(ming.annotation != null)
+        // 二年级：蓝色 + 不标注
+        assertEquals(0xFF2B6CB0.toInt(), niao.colorArgb)
+        assertEquals(0xFF2B6CB0.toInt(), tian.colorArgb)
+        assertNull(niao.annotation)
+        assertNull(tian.annotation)
+        // 标题同样带颜色与标注规则
+        val titleXiao = doc.title.first { it.text == "小" }
+        assertEquals(0xFFD24B3E.toInt(), titleXiao.colorArgb)
+        assertTrue(titleXiao.annotation != null)
+    }
+
+    @Test
+    fun multiLibraryEnglishColorAndAnnotateInLibraryWord() {
+        val multiBuilder = AnnotatedDocumentBuilder(
+            pinyinProvider = PinyinProvider(engine = { "" }),
+            ipaProvider = IpaProvider(),
+        )
+        val sources = listOf(
+            LibrarySource("lib-en-1", "List A", listOf("cat", "sat"), colorArgb = 0xFF2E8B57.toInt(), annotate = true),
+            LibrarySource("lib-en-2", "List B", listOf("mat"), colorArgb = null, annotate = false),
+        )
+        val req = GenRequest(
+            language = Language.EN,
+            libraryId = "lib-en-1,lib-en-2",
+            libraryName = "List A、List B",
+            entries = listOf("cat", "sat", "mat"),
+            allowOutOfLibrary = false,
+            targetRatio = 0.0,
+            genType = GenType.SENTENCE,
+            lengthUnit = LengthUnit.SENTENCES,
+            targetValue = 1,
+            sources = sources,
+        )
+        val out = ParsedOutput(
+            title = "",
+            paragraphs = listOf("The cat sat on the mat."),
+            readings = mapOf("cat" to "kæt"),
+        )
+        val doc = multiBuilder.build(out, req)
+        val tokens = doc.paragraphs.flatten()
+        val cat = tokens.first { it.text == "cat" }
+        val sat = tokens.first { it.text == "sat" }
+        val mat = tokens.first { it.text == "mat" }
+        assertEquals(0xFF2E8B57.toInt(), cat.colorArgb)
+        // 开启标注后用模型读音（与所选口音一致时）
+        assertEquals("kæt", cat.annotation)
+        assertNull(mat.colorArgb)
+        assertNull(mat.annotation)
     }
 
     @Test

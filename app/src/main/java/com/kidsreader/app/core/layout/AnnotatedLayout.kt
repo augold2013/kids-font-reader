@@ -32,6 +32,8 @@ data class PositionedToken(
     val annotationWidth: Float,
     /** 对应正文 token 在朗读文本中的字符区间（供 TTS 高亮映射，不参与排版/导出绘制）。 */
     val charRange: IntRange = IntRange.EMPTY,
+    /** 来源字库自定义颜色（ARGB）；null 表示使用阅读主题默认正文/标题颜色。 */
+    val colorArgb: Int? = null,
 ) {
     val slotRight: Float get() = slotLeft + slotWidth
 }

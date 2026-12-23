@@ -15,6 +15,19 @@ enum class LengthUnit(val labelZh: String, val labelEn: String) {
     WORDS("字数", "单词数"),
 }
 
+/**
+ * 生成时选中的一个字库及其样式：
+ * [colorArgb] 不为空时，该字库的条目在正文/标题中以该颜色显示；
+ * [annotate] 为 true 时，该字库内的条目也会标注拼音（中文）或音标（英文）。
+ */
+data class LibrarySource(
+    val libraryId: String,
+    val libraryName: String,
+    val entries: List<String>,
+    val colorArgb: Int? = null,
+    val annotate: Boolean = false,
+)
+
 /** 一次生成任务的完整快照（可原样用于「重新生成」）。 */
 data class GenRequest(
     val language: Language,
@@ -28,7 +41,19 @@ data class GenRequest(
     val targetValue: Int,
     val topic: String = "",
     val ipaAccent: IpaAccent = IpaAccent.AMERICAN,
+    /** 多字库生成时各字库的条目与样式；旧历史记录为空时回退为单字库（[libraryId]/[libraryName]/[entries]）。 */
+    val sources: List<LibrarySource> = emptyList(),
 ) {
+    /** 实际生效的字库来源列表（兼容旧数据）。 */
+    fun effectiveSources(): List<LibrarySource> =
+        if (sources.isNotEmpty()) {
+            sources
+        } else if (entries.isNotEmpty()) {
+            listOf(LibrarySource(libraryId = libraryId, libraryName = libraryName, entries = entries))
+        } else {
+            emptyList()
+        }
+
     /** 实际生效的字库外目标比例：完全模式恒为 0，允许模式限制在 0–30%。 */
     val effectiveRatioTarget: Double
         get() = if (allowOutOfLibrary) targetRatio.coerceIn(0.0, MAX_OUT_RATIO) else 0.0
@@ -99,6 +124,8 @@ sealed interface GenerationOutcome {
         val output: ParsedOutput,
         val report: ValidationReport,
         val attempts: Int,
+        /** 由「视为合格文章」手动接受（本地校验原本未通过）。 */
+        val acceptedManually: Boolean = false,
     ) : GenerationOutcome
 
     data class Failed(

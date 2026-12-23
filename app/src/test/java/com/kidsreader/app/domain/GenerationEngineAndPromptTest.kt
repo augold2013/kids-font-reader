@@ -7,6 +7,7 @@ import com.kidsreader.app.ai.ChatCompleter
 import com.kidsreader.app.ai.ChatMessage
 import com.kidsreader.app.core.model.IpaAccent
 import com.kidsreader.app.core.model.Language
+import com.kidsreader.app.domain.LibrarySource
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -128,6 +129,51 @@ class GenerationEngineAndPromptTest {
         assertTrue(user.contains("允许 1–2 句"))
     }
 
+    @Test
+    fun zhPromptListsInLibraryEntriesThatNeedAnnotation() {
+        val req = GenRequest(
+            language = Language.ZH,
+            libraryId = "a,b",
+            libraryName = "甲、乙",
+            entries = listOf("小", "明", "花"),
+            allowOutOfLibrary = false,
+            targetRatio = 0.0,
+            genType = GenType.ARTICLE,
+            lengthUnit = LengthUnit.CHARS,
+            targetValue = 10,
+            sources = listOf(
+                LibrarySource("a", "甲", listOf("小", "明"), annotate = true),
+                LibrarySource("b", "乙", listOf("花"), annotate = false),
+            ),
+        )
+        val user = PromptBuilder.build(req).last().content
+        assertTrue(user.contains("需要标注拼音的字库内汉字"))
+        assertTrue(user.contains("小明"))
+        assertTrue(!user.contains("固定输出空对象"))
+    }
+
+    @Test
+    fun enPromptListsInLibraryWordsThatNeedAnnotation() {
+        val req = GenRequest(
+            language = Language.EN,
+            libraryId = "a,b",
+            libraryName = "A、B",
+            entries = listOf("cat", "mat"),
+            allowOutOfLibrary = false,
+            targetRatio = 0.0,
+            genType = GenType.SENTENCE,
+            lengthUnit = LengthUnit.SENTENCES,
+            targetValue = 1,
+            sources = listOf(
+                LibrarySource("a", "A", listOf("cat"), annotate = true),
+                LibrarySource("b", "B", listOf("mat"), annotate = false),
+            ),
+        )
+        val user = PromptBuilder.build(req).last().content
+        assertTrue(user.contains("needing annotation"))
+        assertTrue(user.contains("Words: cat."))
+    }
+
     // ---------- GenerationEngine ----------
 
     @Test
@@ -196,6 +242,32 @@ class GenerationEngineAndPromptTest {
         assertTrue(outcome is GenerationOutcome.Error)
         assertTrue((outcome as GenerationOutcome.Error).error is AiError.Unauthorized)
         assertEquals(1, fake.calls.size)
+    }
+
+    @Test
+    fun engineRetriesEmptyResponseWithFeedback() = runBlocking {
+        val fake = FakeCompleter(
+            listOf(
+                { throw AiException(AiError.EmptyResponse("content 为空白")) },
+                { okZh() },
+            ),
+        )
+        val outcome = GenerationEngine(fake).generate(zhRequest(), config, "key")
+        assertTrue(outcome is GenerationOutcome.Success)
+        assertEquals(2, (outcome as GenerationOutcome.Success).attempts)
+        assertEquals(2, fake.calls.size)
+        val secondUser = fake.calls[1].first { it.role == "user" }.content
+        assertTrue(secondUser.contains("空内容"))
+        assertTrue(secondUser.contains("上一版未通过的原因"))
+    }
+
+    @Test
+    fun engineReturnsEmptyResponseErrorAfterAllAttemptsEmpty() = runBlocking {
+        val fake = FakeCompleter(listOf({ throw AiException(AiError.EmptyResponse("content 为空白")) }))
+        val outcome = GenerationEngine(fake).generate(zhRequest(), config, "key")
+        assertTrue(outcome is GenerationOutcome.Error)
+        assertTrue((outcome as GenerationOutcome.Error).error is AiError.EmptyResponse)
+        assertEquals(3, fake.calls.size)
     }
 
     @Test

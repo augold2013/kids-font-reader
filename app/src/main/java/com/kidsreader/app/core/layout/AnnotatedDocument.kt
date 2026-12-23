@@ -7,6 +7,7 @@ import com.kidsreader.app.core.text.PinyinProvider
 import com.kidsreader.app.core.text.TextNormalizer
 import com.kidsreader.app.domain.FunctionWords
 import com.kidsreader.app.domain.GenRequest
+import com.kidsreader.app.domain.LibrarySource
 import com.kidsreader.app.domain.ParsedOutput
 
 /** 排版 token 类型。 */
@@ -39,6 +40,8 @@ data class DocToken(
      * 由 [AnnotatedDocumentBuilder] 统一回填；手工构造的 token 默认为 [IntRange.EMPTY]。
      */
     val charRange: IntRange = IntRange.EMPTY,
+    /** 来源字库自定义的字体颜色（ARGB）；null 表示跟随阅读主题的默认正文/标题颜色。 */
+    val colorArgb: Int? = null,
 )
 
 /** 待排版的带标注文档：标题 + 若干段落，均已切分为 token。 */
@@ -85,14 +88,33 @@ class AnnotatedDocumentBuilder(
     private val pinyinProvider: PinyinProvider,
     private val ipaProvider: IpaProvider,
 ) {
+    /** 字库条目 -> 来源字库（用于取颜色与是否标注拼音/音标）；重叠条目以先选中的字库为准。 */
+    private data class SourceLookup(
+        val zh: Map<String, LibrarySource>,
+        val en: Map<String, LibrarySource>,
+    )
+
+    private fun lookupOf(request: GenRequest): SourceLookup {
+        val zh = HashMap<String, LibrarySource>()
+        val en = HashMap<String, LibrarySource>()
+        for (s in request.effectiveSources()) {
+            for (e in s.entries) {
+                zh.putIfAbsent(e, s)
+                en.putIfAbsent(IpaProvider.normalizeKey(e), s)
+            }
+        }
+        return SourceLookup(zh, en)
+    }
+
     fun build(
         output: ParsedOutput,
         request: GenRequest,
         displayAccent: IpaAccent = request.ipaAccent,
     ): AnnotatedDocument {
-        val rawTitle = tokenize(output.title, request, output.readings, displayAccent)
+        val lookup = lookupOf(request)
+        val rawTitle = tokenize(output.title, request, output.readings, displayAccent, lookup)
         val rawParagraphs = output.paragraphs
-            .map { tokenize(it, request, output.readings, displayAccent) }
+            .map { tokenize(it, request, output.readings, displayAccent, lookup) }
             .filter { it.isNotEmpty() }
 
         // 按 AnnotatedDocument.speechText 的拼接顺序回填每个 token 的字符区间，保证 TTS 回传区间能精确映射回 token。
@@ -121,15 +143,17 @@ class AnnotatedDocumentBuilder(
         request: GenRequest,
         modelReadings: Map<String, String>,
         displayAccent: IpaAccent,
+        lookup: SourceLookup,
     ): List<DocToken> = when (request.language) {
-        Language.ZH -> tokenizeZh(text, request, modelReadings)
-        Language.EN -> tokenizeEn(text, request, displayAccent, modelReadings)
+        Language.ZH -> tokenizeZh(text, request, modelReadings, lookup)
+        Language.EN -> tokenizeEn(text, request, displayAccent, modelReadings, lookup)
     }
 
     private fun tokenizeZh(
         text: String,
         request: GenRequest,
         modelReadings: Map<String, String>,
+        lookup: SourceLookup,
     ): List<DocToken> {
         if (text.isBlank()) return emptyList()
         val lib = request.entries.toHashSet()
@@ -142,8 +166,14 @@ class AnnotatedDocumentBuilder(
             val ch = String(Character.toChars(cp))
             when {
                 TextNormalizer.isCjk(cp) -> {
-                    val annotation = if (ch !in lib) resolution.readingAt(i) else null
-                    out += DocToken(ch, annotation, TokenKind.CJK)
+                    val owner = lookup.zh[ch]
+                    // 字库外汉字：照旧标注；字库内汉字：仅当该字库开启「标注拼音」时标注
+                    val annotation = when {
+                        owner != null -> if (owner.annotate) resolution.readingAt(i) else null
+                        ch !in lib -> resolution.readingAt(i)
+                        else -> null
+                    }
+                    out += DocToken(ch, annotation, TokenKind.CJK, colorArgb = owner?.colorArgb)
                     i += count
                 }
 
@@ -192,13 +222,20 @@ class AnnotatedDocumentBuilder(
         request: GenRequest,
         displayAccent: IpaAccent,
         modelReadings: Map<String, String>,
+        lookup: SourceLookup,
     ): List<DocToken> {
         if (text.isBlank()) return emptyList()
         val lib = request.entries.map { IpaProvider.normalizeKey(it) }.toHashSet()
         val cache = HashMap<String, String?>()
         fun annotationFor(word: String): String? {
             val norm = IpaProvider.normalizeKey(word)
-            if (norm in lib || norm in FunctionWords.EN) return null
+            val owner = lookup.en[norm]
+            if (owner != null) {
+                // 字库内单词：仅当该字库开启「标注音标」时标注
+                if (!owner.annotate) return null
+            } else if (norm in lib || norm in FunctionWords.EN) {
+                return null
+            }
             return cache.getOrPut(norm) {
                 ipaProvider.resolve(
                     word = norm,
@@ -214,7 +251,12 @@ class AnnotatedDocumentBuilder(
             val tok = m.value
             when {
                 tok.all { it.isWhitespace() } -> out += DocToken(" ", null, TokenKind.SPACE)
-                tok.first().isLetter() -> out += DocToken(tok, annotationFor(tok), TokenKind.WORD)
+                tok.first().isLetter() -> out += DocToken(
+                    text = tok,
+                    annotation = annotationFor(tok),
+                    kind = TokenKind.WORD,
+                    colorArgb = lookup.en[IpaProvider.normalizeKey(tok)]?.colorArgb,
+                )
                 tok.first().isDigit() -> out += DocToken(tok, null, TokenKind.OTHER)
                 else -> out += DocToken(tok, null, TokenKind.PUNCT)
             }

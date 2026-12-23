@@ -74,6 +74,7 @@ import com.kidsreader.app.core.tts.TtsPlayer
 import com.kidsreader.app.domain.GenRequest
 import com.kidsreader.app.domain.GenStats
 import com.kidsreader.app.domain.GenerationOutcome
+import com.kidsreader.app.domain.GeneratorValidator
 import com.kidsreader.app.domain.LengthUnit
 import com.kidsreader.app.domain.OutItem
 import com.kidsreader.app.domain.ParsedOutput
@@ -112,6 +113,7 @@ fun GenResultScreen(
     initialOutcome: GenerationOutcome,
     onBack: () -> Unit,
     saveHistory: Boolean = true,
+    readingNote: String? = null,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -195,6 +197,19 @@ fun GenResultScreen(
         val clamped = newSettings.clamped()
         readingSettings = clamped
         scope.launch { container.prefs.saveReadingSettings(clamped) }
+    }
+
+    fun acceptDraftAsValid(failed: GenerationOutcome.Failed) {
+        val draft = failed.output ?: return
+        val report = failed.report ?: GeneratorValidator.validate(failed.request, draft)
+        ttsPlayer.stop()
+        outcome = GenerationOutcome.Success(
+            request = failed.request,
+            output = draft,
+            report = report,
+            attempts = failed.attempts,
+            acceptedManually = true,
+        )
     }
 
     fun regenerate() {
@@ -418,6 +433,7 @@ fun GenResultScreen(
                             highlight = ttsHighlight,
                             scrollState = scrollState,
                             fromHistory = !saveHistory,
+                            note = readingNote,
                         )
                         Spacer(Modifier.height(24.dp))
                     }
@@ -518,6 +534,7 @@ fun GenResultScreen(
                                             highlight = ttsHighlight,
                                             scrollState = scrollState,
                                             fromHistory = !saveHistory,
+                                            note = readingNote,
                                         )
                                         Spacer(Modifier.height(12.dp))
                                         SuccessInfoSection(
@@ -533,6 +550,11 @@ fun GenResultScreen(
                                     palette = palette,
                                     generating = generating,
                                     onRegenerate = { regenerate() },
+                                    onAccept = if (o.output != null && o.report != null) {
+                                        { acceptDraftAsValid(o) }
+                                    } else {
+                                        null
+                                    },
                                     onBack = onBack,
                                 )
 
@@ -638,6 +660,7 @@ private fun ReadingSection(
     highlight: TtsHighlight?,
     scrollState: ScrollState,
     fromHistory: Boolean,
+    note: String? = null,
 ) {
     val density = LocalDensity.current
     var readerTopPx by remember { mutableFloatStateOf(0f) }
@@ -685,7 +708,7 @@ private fun ReadingSection(
     }
     Spacer(Modifier.height(8.dp))
     Text(
-        text = (if (fromHistory) "历史记录回看" else "已自动保存到历史记录") +
+        text = (note ?: if (fromHistory) "历史记录回看" else "已自动保存到历史记录") +
             " · 点右上角「Aa」可调整字号、标注字号、行高、字距、段距、页边距与护眼/夜间模式",
         fontSize = 12.sp,
         lineHeight = 17.sp,
@@ -706,7 +729,14 @@ private fun SuccessInfoSection(
     val generating = actions.generating
     val exportBusy = actions.exportBusy
 
-    StatsCard(request = request, stats = report.stats, attempts = outcome.attempts, passed = true, palette = palette)
+    StatsCard(
+        request = request,
+        stats = report.stats,
+        attempts = outcome.attempts,
+        passed = report.passed && !outcome.acceptedManually,
+        manualAccepted = outcome.acceptedManually,
+        palette = palette,
+    )
 
     val outItems = report.bodyOutItems + report.titleOutItems.filter { t -> report.bodyOutItems.none { it.text == t.text } }
     Spacer(Modifier.height(12.dp))
@@ -865,6 +895,7 @@ private fun StatsCard(
     attempts: Int,
     passed: Boolean,
     palette: ReadingPalette,
+    manualAccepted: Boolean = false,
 ) {
     Surface(
         shape = RoundedCornerShape(14.dp),
@@ -895,7 +926,11 @@ private fun StatsCard(
             }
             Spacer(Modifier.height(4.dp))
             Text(
-                text = if (passed) "第 $attempts 次尝试通过本地校验" else "共尝试 $attempts 次，仍未达标",
+                text = when {
+                    manualAccepted -> "第 $attempts 次尝试未通过本地校验（已手动视为合格）"
+                    passed -> "第 $attempts 次尝试通过本地校验"
+                    else -> "共尝试 $attempts 次，仍未达标"
+                },
                 fontSize = 12.sp,
                 color = palette.onAccentSoft,
             )
@@ -909,6 +944,7 @@ private fun FailedContent(
     palette: ReadingPalette,
     generating: Boolean,
     onRegenerate: () -> Unit,
+    onAccept: (() -> Unit)?,
     onBack: () -> Unit,
 ) {
     Text(
@@ -976,25 +1012,65 @@ private fun FailedContent(
     }
 
     Spacer(Modifier.height(16.dp))
-    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+    if (onAccept != null) {
         ReaderButton(
-            onClick = onRegenerate,
+            onClick = onAccept,
             enabled = !generating,
-            modifier = Modifier.weight(1f),
+            modifier = Modifier.fillMaxWidth(),
             height = 50.dp,
             shape = RoundedCornerShape(14.dp),
             containerColor = palette.button,
             contentColor = palette.onButton,
-        ) { Text("重新生成", fontWeight = FontWeight.Medium) }
-        ReaderOutlinedButton(
-            onClick = onBack,
-            enabled = !generating,
-            modifier = Modifier.weight(1f),
-            height = 50.dp,
-            shape = RoundedCornerShape(14.dp),
-            contentColor = palette.text,
-            borderColor = palette.cardBorder,
-        ) { Text("返回修改条件") }
+        ) { Text("视为合格文章", fontWeight = FontWeight.Medium) }
+        Spacer(Modifier.height(6.dp))
+        Text(
+            text = "将按正常生成结果页展示，可复制、朗读、导出与打印；未通过校验的原因仅作提示，统计不会改变。",
+            fontSize = 12.sp,
+            lineHeight = 17.sp,
+            color = palette.muted,
+        )
+        Spacer(Modifier.height(10.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            ReaderOutlinedButton(
+                onClick = onRegenerate,
+                enabled = !generating,
+                modifier = Modifier.weight(1f),
+                height = 50.dp,
+                shape = RoundedCornerShape(14.dp),
+                contentColor = palette.text,
+                borderColor = palette.cardBorder,
+            ) { Text("重新生成") }
+            ReaderOutlinedButton(
+                onClick = onBack,
+                enabled = !generating,
+                modifier = Modifier.weight(1f),
+                height = 50.dp,
+                shape = RoundedCornerShape(14.dp),
+                contentColor = palette.text,
+                borderColor = palette.cardBorder,
+            ) { Text("返回修改条件") }
+        }
+    } else {
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            ReaderButton(
+                onClick = onRegenerate,
+                enabled = !generating,
+                modifier = Modifier.weight(1f),
+                height = 50.dp,
+                shape = RoundedCornerShape(14.dp),
+                containerColor = palette.button,
+                contentColor = palette.onButton,
+            ) { Text("重新生成", fontWeight = FontWeight.Medium) }
+            ReaderOutlinedButton(
+                onClick = onBack,
+                enabled = !generating,
+                modifier = Modifier.weight(1f),
+                height = 50.dp,
+                shape = RoundedCornerShape(14.dp),
+                contentColor = palette.text,
+                borderColor = palette.cardBorder,
+            ) { Text("返回修改条件") }
+        }
     }
 }
 

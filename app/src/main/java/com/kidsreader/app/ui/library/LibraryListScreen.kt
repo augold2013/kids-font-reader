@@ -77,6 +77,7 @@ fun LibraryListScreen(
     onOpenLibrary: (String) -> Unit,
     onGenerate: () -> Unit,
     onHistory: () -> Unit,
+    onArticles: () -> Unit,
     onSettings: () -> Unit,
 ) {
     val libraries by repo.libraries.collectAsStateWithLifecycle()
@@ -102,6 +103,7 @@ fun LibraryListScreen(
                 actions = {
                     if (!wide) {
                         TextButton(onClick = onHistory) { Text("历史") }
+                        TextButton(onClick = onArticles) { Text("文章库") }
                         TextButton(onClick = onSettings) { Text("设置") }
                     }
                 },
@@ -244,12 +246,19 @@ fun LibraryListScreen(
                                 shape = RoundedCornerShape(12.dp),
                             ) { Text("历史记录", fontSize = 14.sp) }
                             ReaderOutlinedButton(
-                                onClick = onSettings,
+                                onClick = onArticles,
                                 modifier = Modifier.weight(1f),
                                 height = 44.dp,
                                 shape = RoundedCornerShape(12.dp),
-                            ) { Text("AI 设置", fontSize = 14.sp) }
+                            ) { Text("文章库", fontSize = 14.sp) }
                         }
+                        Spacer(Modifier.height(10.dp))
+                        ReaderOutlinedButton(
+                            onClick = onSettings,
+                            modifier = Modifier.fillMaxWidth(),
+                            height = 44.dp,
+                            shape = RoundedCornerShape(12.dp),
+                        ) { Text("AI 设置", fontSize = 14.sp) }
                         Spacer(Modifier.weight(1f))
                         Text(
                             text = "点左侧字库卡片可切换为「当前」；点「编辑」可增删内容。",

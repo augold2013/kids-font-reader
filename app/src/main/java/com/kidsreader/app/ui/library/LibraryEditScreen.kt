@@ -100,6 +100,7 @@ fun LibraryEditScreen(
     var pasteText by remember { mutableStateOf("") }
     var fileError by remember { mutableStateOf<String?>(null) }
     var reloadKey by remember { mutableIntStateOf(0) }
+    var removeTarget by remember { mutableStateOf<Entry?>(null) }
 
     val language = library?.language ?: Language.ZH
 
@@ -335,18 +336,7 @@ fun LibraryEditScreen(
                             items(entries, key = { it.norm }) { entry ->
                                 EntryChip(
                                     display = entry.display,
-                                    onRemove = {
-                                        scope.launch {
-                                            try {
-                                                repository.removeEntry(libraryId, entry.norm)
-                                                reloadKey++
-                                            } catch (e: CancellationException) {
-                                                throw e
-                                            } catch (e: Exception) {
-                                                fileError = "删除失败：${e.message ?: "未知错误"}"
-                                            }
-                                        }
-                                    },
+                                    onRemove = { removeTarget = entry },
                                     modifier = Modifier.animateItem(),
                                 )
                             }
@@ -453,18 +443,7 @@ fun LibraryEditScreen(
                             items(entries, key = { it.norm }) { entry ->
                                 EntryChip(
                                     display = entry.display,
-                                    onRemove = {
-                                        scope.launch {
-                                            try {
-                                                repository.removeEntry(libraryId, entry.norm)
-                                                reloadKey++
-                                            } catch (e: CancellationException) {
-                                                throw e
-                                            } catch (e: Exception) {
-                                                fileError = "删除失败：${e.message ?: "未知错误"}"
-                                            }
-                                        }
-                                    },
+                                    onRemove = { removeTarget = entry },
                                     modifier = Modifier.animateItem(),
                                 )
                             }
@@ -513,6 +492,34 @@ fun LibraryEditScreen(
             },
             dismissButton = {
                 TextButton(onClick = { showPaste = false }) { Text("取消") }
+            },
+        )
+    }
+
+    removeTarget?.let { target ->
+        AlertDialog(
+            onDismissRequest = { removeTarget = null },
+            title = { Text("删除条目") },
+            text = { Text("确定从字库中删除「${target.display}」吗？删除后无法恢复。") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        removeTarget = null
+                        scope.launch {
+                            try {
+                                repository.removeEntry(libraryId, target.norm)
+                                reloadKey++
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (e: Exception) {
+                                fileError = "删除失败：${e.message ?: "未知错误"}"
+                            }
+                        }
+                    },
+                ) { Text("删除", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = {
+                TextButton(onClick = { removeTarget = null }) { Text("取消") }
             },
         )
     }

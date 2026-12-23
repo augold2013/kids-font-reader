@@ -38,6 +38,28 @@ object AiWire {
 
     fun isValidBaseUrl(baseUrl: String): Boolean = chatEndpoint(baseUrl).isNotEmpty()
 
+    /** 是否为 DeepSeek 官方接口域名（用于附带 DeepSeek 专属参数，如关闭思考模式）。 */
+    fun isDeepSeekHost(baseUrl: String): Boolean {
+        val trimmed = baseUrl.trim()
+        if (!trimmed.startsWith("http://") && !trimmed.startsWith("https://")) return false
+        val host = trimmed.substringAfter("://").substringBefore('/').substringBefore(':').lowercase()
+        return host == "deepseek.com" || host.endsWith(".deepseek.com")
+    }
+
+    /**
+     * 是否需要在请求里关闭 DeepSeek 思考模式（`thinking: {type: disabled}`）：
+     * DeepSeek 官方新模型（deepseek-flash / deepseek-v4-pro 等）默认开启思考模式，思考内容会占用 max_tokens、
+     * 忽略 temperature，且 JSON Output 偶发返回空白；旧别名 deepseek-chat 本身即非思考模式，deepseek-reasoner
+     * 是用户主动选择思考模式，这两者不强行关闭。
+     */
+    fun shouldDisableThinking(baseUrl: String, model: String): Boolean {
+        if (!isDeepSeekHost(baseUrl)) return false
+        val m = model.trim().lowercase()
+        if (m.isEmpty()) return false
+        if (m == "deepseek-chat" || m.startsWith("deepseek-reasoner")) return false
+        return true
+    }
+
     fun classifyHttpError(code: Int, body: String): AiError {
         val detail = extractErrorMessage(body)
         return when (code) {

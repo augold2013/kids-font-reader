@@ -5,6 +5,7 @@ import com.kidsreader.app.core.model.Language
 import com.kidsreader.app.domain.GenRequest
 import com.kidsreader.app.domain.GenType
 import com.kidsreader.app.domain.LengthUnit
+import com.kidsreader.app.domain.LibrarySource
 import com.kidsreader.app.domain.ParsedOutput
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -33,6 +34,24 @@ object HistoryCodec {
         put("targetValue", req.targetValue)
         put("topic", req.topic)
         put("ipaAccent", req.ipaAccent.name)
+        if (req.sources.isNotEmpty()) {
+            put(
+                "sources",
+                buildJsonArray {
+                    req.sources.forEach { s ->
+                        add(
+                            buildJsonObject {
+                                put("libraryId", s.libraryId)
+                                put("libraryName", s.libraryName)
+                                put("entries", buildJsonArray { s.entries.forEach { add(JsonPrimitive(it)) } })
+                                s.colorArgb?.let { put("colorArgb", it) }
+                                put("annotate", s.annotate)
+                            },
+                        )
+                    }
+                },
+            )
+        }
     }.toString()
 
     fun decodeRequest(raw: String): GenRequest {
@@ -51,6 +70,18 @@ object HistoryCodec {
             targetValue = o.int("targetValue") ?: 1,
             topic = o.str("topic") ?: "",
             ipaAccent = enumOr(o.str("ipaAccent"), IpaAccent.AMERICAN),
+            sources = (o["sources"] as? JsonArray)?.mapNotNull { el ->
+                val so = el as? JsonObject ?: return@mapNotNull null
+                LibrarySource(
+                    libraryId = so.str("libraryId") ?: "",
+                    libraryName = so.str("libraryName") ?: "",
+                    entries = (so["entries"] as? JsonArray)?.mapNotNull { e ->
+                        (e as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull
+                    } ?: emptyList(),
+                    colorArgb = so.int("colorArgb"),
+                    annotate = so.bool("annotate") ?: false,
+                )
+            } ?: emptyList(),
         )
     }
 

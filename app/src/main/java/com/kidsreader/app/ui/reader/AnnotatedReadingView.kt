@@ -13,6 +13,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextLayoutResult
@@ -74,6 +75,13 @@ private data class DrawItem(
     val layout: TextLayoutResult,
     val x: Float,
     val y: Float,
+)
+
+private data class DrawStyleKey(
+    val text: String,
+    val colorArgb: Int?,
+    val isTitle: Boolean,
+    val isAnnotation: Boolean,
 )
 
 /** 一个可高亮的正文 token 的屏幕矩形与字符区间（仅渲染层使用，不影响排版与导出）。 */
@@ -247,13 +255,19 @@ private fun buildDrawItems(
     textMeasurer: TextMeasurer,
     density: Density,
 ): List<DrawItem> {
-    val cache = HashMap<Triple<String, Boolean, Boolean>, TextLayoutResult>()
+    val cache = HashMap<DrawStyleKey, TextLayoutResult>()
 
-    fun layoutOf(text: String, style: TextStyle, isTitle: Boolean, isAnnotation: Boolean): TextLayoutResult =
-        cache.getOrPut(Triple(text, isTitle, isAnnotation)) {
+    fun layoutOf(
+        text: String,
+        style: TextStyle,
+        isTitle: Boolean,
+        isAnnotation: Boolean,
+        colorArgb: Int?,
+    ): TextLayoutResult =
+        cache.getOrPut(DrawStyleKey(text, colorArgb, isTitle, isAnnotation)) {
             textMeasurer.measure(
                 text = AnnotatedString(text),
-                style = style,
+                style = if (colorArgb != null) style.copy(color = Color(colorArgb)) else style,
                 overflow = TextOverflow.Visible,
                 softWrap = false,
                 maxLines = 1,
@@ -268,14 +282,14 @@ private fun buildDrawItems(
         for (token in line.tokens) {
             if (token.kind == TokenKind.SPACE) continue
             items += DrawItem(
-                layout = layoutOf(token.text, baseStyle, isTitle, false),
+                layout = layoutOf(token.text, baseStyle, isTitle, false, token.colorArgb),
                 x = token.baseLeft,
                 y = line.bodyTop,
             )
             val annotation = token.annotation
             if (!annotation.isNullOrBlank()) {
                 items += DrawItem(
-                    layout = layoutOf(annotation, annotationStyle, false, true),
+                    layout = layoutOf(annotation, annotationStyle, false, true, null),
                     x = token.annotationLeft,
                     y = line.annotationTop,
                 )
