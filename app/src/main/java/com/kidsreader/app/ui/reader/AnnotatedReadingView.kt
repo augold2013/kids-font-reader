@@ -1,6 +1,7 @@
 package com.kidsreader.app.ui.reader
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -14,7 +15,10 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextMeasurer
@@ -91,6 +95,8 @@ private data class TokenBox(
     val top: Float,
     val right: Float,
     val bottom: Float,
+    val text: String = "",
+    val outOfLibrary: Boolean = false,
 )
 
 /**
@@ -105,6 +111,7 @@ private data class TokenBox(
  *
  * @param onHighlightAnchorChange 高亮首个命中 token 的顶部 y 坐标（相对本视图，像素）；无高亮时为 null。
  *                                供阅读页在长文中自动滚动跟随朗读位置。
+ * @param onLongPressOutOfLibrary 长按到「字库外」的汉字/单词时回调其正文文本（不含标注），供调用方弹出「添加到字库」。
  */
 @Composable
 fun AnnotatedReadingView(
@@ -114,9 +121,11 @@ fun AnnotatedReadingView(
     modifier: Modifier = Modifier,
     highlight: TtsHighlight? = null,
     onHighlightAnchorChange: ((Float?) -> Unit)? = null,
+    onLongPressOutOfLibrary: ((String) -> Unit)? = null,
 ) {
     val textMeasurer = rememberTextMeasurer()
     val density = LocalDensity.current
+    val haptic = LocalHapticFeedback.current
     val safeSettings = remember(settings) { settings.clamped() }
     val textStyle = remember(safeSettings.fontSizeSp, palette.text) {
         TextStyle(
@@ -194,11 +203,27 @@ fun AnnotatedReadingView(
         LaunchedEffect(anchor) {
             currentOnAnchor?.invoke(anchor)
         }
+        val currentOnLongPress by rememberUpdatedState(onLongPressOutOfLibrary)
 
         Canvas(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(with(density) { layout.heightPx.toDp() }),
+                .height(with(density) { layout.heightPx.toDp() })
+                .pointerInput(tokenBoxes) {
+                    detectTapGestures(
+                        onLongPress = { pos ->
+                            val hit = tokenBoxes.firstOrNull { box ->
+                                box.outOfLibrary &&
+                                    pos.x >= box.left && pos.x <= box.right &&
+                                    pos.y >= box.top && pos.y <= box.bottom
+                            }
+                            if (hit != null) {
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                currentOnLongPress?.invoke(hit.text)
+                            }
+                        },
+                    )
+                },
         ) {
             for (box in hitBoxes) {
                 drawRoundRect(
@@ -237,6 +262,8 @@ private fun buildTokenBoxes(
                 top = top,
                 right = token.baseLeft + token.baseWidth + padX,
                 bottom = bottom,
+                text = token.text,
+                outOfLibrary = token.outOfLibrary,
             )
         }
     }

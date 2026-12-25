@@ -251,6 +251,42 @@ class AnnotatedDocumentBuilderTest {
     }
 
     @Test
+    fun outOfLibraryFlagMarksOnlyContentTokensOutsideLibrary() {
+        val zhReq = zhRequest(entries = listOf("小", "明"), allow = false).withAddedEntry("lib-2", "二年级", "鸟")
+        val zhOut = ParsedOutput(title = "小明", paragraphs = listOf("小明看鸟。"), readings = emptyMap())
+        val zhDoc = builder.build(zhOut, zhReq)
+        val zhTokens = zhDoc.paragraphs.flatten()
+        assertTrue(zhTokens.first { it.text == "看" }.outOfLibrary) // 字库外
+        assertFalse(zhTokens.first { it.text == "鸟" }.outOfLibrary) // 已加入字库
+        assertFalse(zhTokens.first { it.text == "小" }.outOfLibrary)
+        assertFalse(zhTokens.first { it.text == "。" }.outOfLibrary)
+        assertTrue(zhDoc.title.none { it.outOfLibrary })
+
+        val enReq = enRequest(entries = listOf("cat"), allow = false).withAddedEntry("lib-en-2", "List B", "ran")
+        val enOut = ParsedOutput(title = "", paragraphs = listOf("The cat ran fast."), readings = emptyMap())
+        val enTokens = builder.build(enOut, enReq).paragraphs.flatten()
+        assertTrue(enTokens.first { it.text == "fast" }.outOfLibrary) // 字库外实义词
+        assertFalse(enTokens.first { it.text == "ran" }.outOfLibrary) // 已加入字库
+        assertFalse(enTokens.first { it.text == "The" }.outOfLibrary) // 功能词
+        assertFalse(enTokens.first { it.text == "cat" }.outOfLibrary)
+    }
+
+    @Test
+    fun withAddedEntryUpdatesEntriesAndSourcesForDisplay() {
+        val base = zhRequest(entries = listOf("小", "明"), allow = false)
+        val added = base.withAddedEntry("lib-2", "二年级", "鸟")
+        assertTrue("鸟" in added.entries)
+        assertEquals(listOf("小", "明"), added.entries.take(2))
+        val source = added.effectiveSources().first { it.libraryId == "lib-2" }
+        assertEquals("二年级", source.libraryName)
+        assertEquals(listOf("鸟"), source.entries)
+        // 重复加入不会产生重复条目
+        val again = added.withAddedEntry("lib-2", "二年级", "鸟")
+        assertEquals(1, again.entries.count { it == "鸟" })
+        assertEquals(1, again.effectiveSources().first { it.libraryId == "lib-2" }.entries.size)
+    }
+
+    @Test
     fun chineseTokenCharRangesIndexIntoSpeechTextWithoutAnnotations() {
         val req = zhRequest(entries = listOf("小", "鸟", "在", "天", "上", "飞"))
         val out = ParsedOutput(

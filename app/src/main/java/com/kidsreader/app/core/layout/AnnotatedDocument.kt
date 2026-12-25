@@ -42,6 +42,8 @@ data class DocToken(
     val charRange: IntRange = IntRange.EMPTY,
     /** 来源字库自定义的字体颜色（ARGB）；null 表示跟随阅读主题的默认正文/标题颜色。 */
     val colorArgb: Int? = null,
+    /** 是否属于字库外的条目（阅读页长按可添加到字库）。标点、空白、数字与英文功能词恒为 false。 */
+    val outOfLibrary: Boolean = false,
 )
 
 /** 待排版的带标注文档：标题 + 若干段落，均已切分为 token。 */
@@ -167,13 +169,20 @@ class AnnotatedDocumentBuilder(
             when {
                 TextNormalizer.isCjk(cp) -> {
                     val owner = lookup.zh[ch]
+                    val isOut = owner == null && ch !in lib
                     // 字库外汉字：照旧标注；字库内汉字：仅当该字库开启「标注拼音」时标注
                     val annotation = when {
                         owner != null -> if (owner.annotate) resolution.readingAt(i) else null
                         ch !in lib -> resolution.readingAt(i)
                         else -> null
                     }
-                    out += DocToken(ch, annotation, TokenKind.CJK, colorArgb = owner?.colorArgb)
+                    out += DocToken(
+                        text = ch,
+                        annotation = annotation,
+                        kind = TokenKind.CJK,
+                        colorArgb = owner?.colorArgb,
+                        outOfLibrary = isOut,
+                    )
                     i += count
                 }
 
@@ -227,6 +236,10 @@ class AnnotatedDocumentBuilder(
         if (text.isBlank()) return emptyList()
         val lib = request.entries.map { IpaProvider.normalizeKey(it) }.toHashSet()
         val cache = HashMap<String, String?>()
+        fun isOut(norm: String): Boolean {
+            val owner = lookup.en[norm]
+            return owner == null && norm !in lib && norm !in FunctionWords.EN
+        }
         fun annotationFor(word: String): String? {
             val norm = IpaProvider.normalizeKey(word)
             val owner = lookup.en[norm]
@@ -251,12 +264,16 @@ class AnnotatedDocumentBuilder(
             val tok = m.value
             when {
                 tok.all { it.isWhitespace() } -> out += DocToken(" ", null, TokenKind.SPACE)
-                tok.first().isLetter() -> out += DocToken(
-                    text = tok,
-                    annotation = annotationFor(tok),
-                    kind = TokenKind.WORD,
-                    colorArgb = lookup.en[IpaProvider.normalizeKey(tok)]?.colorArgb,
-                )
+                tok.first().isLetter() -> {
+                    val norm = IpaProvider.normalizeKey(tok)
+                    out += DocToken(
+                        text = tok,
+                        annotation = annotationFor(tok),
+                        kind = TokenKind.WORD,
+                        colorArgb = lookup.en[norm]?.colorArgb,
+                        outOfLibrary = isOut(norm),
+                    )
+                }
                 tok.first().isDigit() -> out += DocToken(tok, null, TokenKind.OTHER)
                 else -> out += DocToken(tok, null, TokenKind.PUNCT)
             }

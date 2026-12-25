@@ -34,6 +34,8 @@ data class PositionedToken(
     val charRange: IntRange = IntRange.EMPTY,
     /** 来源字库自定义颜色（ARGB）；null 表示使用阅读主题默认正文/标题颜色。 */
     val colorArgb: Int? = null,
+    /** 是否字库外条目（供阅读页长按添加字库）。 */
+    val outOfLibrary: Boolean = false,
 ) {
     val slotRight: Float get() = slotLeft + slotWidth
 }

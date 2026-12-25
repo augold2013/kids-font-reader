@@ -64,6 +64,31 @@ data class GenRequest(
     /** 允许模式且目标比例 > 0 时，才需要模型为字库外条目提供读音/音标。 */
     val needsReadings: Boolean get() = allowOutOfLibrary && targetRatio > 0.0
 
+    /**
+     * 阅读时把字库外的字/词加入某个字库后，得到一份「已包含该条目」的请求快照：
+     * 重新构建文档时该条目不再按字库外标注，并采用目标字库的颜色/标注样式。
+     */
+    fun withAddedEntry(libraryId: String, libraryName: String, entry: String): GenRequest {
+        val item = entry.trim()
+        if (item.isEmpty()) return this
+        fun key(s: String) = if (language == Language.EN) s.lowercase() else s
+        val itemKey = key(item)
+        val newEntries = if (entries.any { key(it) == itemKey }) entries else entries + item
+        val base = effectiveSources()
+        val newSources = if (base.any { it.libraryId == libraryId }) {
+            base.map { source ->
+                if (source.libraryId == libraryId && source.entries.none { key(it) == itemKey }) {
+                    source.copy(entries = source.entries + item)
+                } else {
+                    source
+                }
+            }
+        } else {
+            base + LibrarySource(libraryId = libraryId, libraryName = libraryName, entries = listOf(item))
+        }
+        return copy(entries = newEntries, sources = newSources)
+    }
+
     val unitLabel: String
         get() = when (lengthUnit) {
             LengthUnit.SENTENCES -> "句"

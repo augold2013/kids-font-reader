@@ -1,6 +1,7 @@
 package com.kidsreader.app.ui.library
 
 import android.net.Uri
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
@@ -32,6 +33,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -63,11 +65,13 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kidsreader.app.core.model.AddResult
 import com.kidsreader.app.core.model.Entry
 import com.kidsreader.app.core.model.Language
+import com.kidsreader.app.core.model.Library
 import com.kidsreader.app.data.LibraryRepository
 import com.kidsreader.app.ui.components.AdaptiveContent
 import com.kidsreader.app.ui.components.BackButton
 import com.kidsreader.app.ui.components.ReaderButton
 import com.kidsreader.app.ui.components.ReaderOutlinedButton
+import com.kidsreader.app.ui.components.SelectChip
 import com.kidsreader.app.ui.components.layoutFade
 import com.kidsreader.app.ui.components.rememberLayoutFade
 import com.kidsreader.app.ui.components.rememberPressScale
@@ -101,6 +105,7 @@ fun LibraryEditScreen(
     var fileError by remember { mutableStateOf<String?>(null) }
     var reloadKey by remember { mutableIntStateOf(0) }
     var removeTarget by remember { mutableStateOf<Entry?>(null) }
+    var showTransfer by remember { mutableStateOf(false) }
 
     val language = library?.language ?: Language.ZH
 
@@ -213,6 +218,11 @@ fun LibraryEditScreen(
                     }
                 },
                 navigationIcon = { BackButton(onClick = onBack) },
+                actions = {
+                    if (entries.isNotEmpty()) {
+                        TextButton(onClick = { showTransfer = true }) { Text("转移字库") }
+                    }
+                },
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = MaterialTheme.colorScheme.background,
                 ),
@@ -524,6 +534,39 @@ fun LibraryEditScreen(
         )
     }
 
+    if (showTransfer) {
+        TransferLibraryDialog(
+            sourceName = library?.name.orEmpty(),
+            sourceCount = entries.size,
+            unit = language.unit,
+            languageLabel = language.label,
+            candidates = libraries.filter { it.language == language && it.id != libraryId },
+            onDismiss = { showTransfer = false },
+            onConfirm = { target, deleteSource ->
+                showTransfer = false
+                scope.launch {
+                    try {
+                        val result = repository.transferAllEntries(libraryId, target.id)
+                        val msg = "已转移 ${result.moved} ${language.unit}到「${target.name}」" +
+                            if (result.duplicated > 0) "（${result.duplicated} 个目标库已存在，已跳过）" else ""
+                        if (deleteSource) {
+                            repository.deleteLibrary(libraryId)
+                            Toast.makeText(context, "$msg，并删除了当前字库", Toast.LENGTH_LONG).show()
+                            onBack()
+                        } else {
+                            Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+                            reloadKey++
+                        }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        fileError = "转移失败：${e.message ?: "未知错误"}"
+                    }
+                }
+            },
+        )
+    }
+
     fileError?.let { msg ->
         AlertDialog(
             onDismissRequest = { fileError = null },
@@ -534,6 +577,71 @@ fun LibraryEditScreen(
             },
         )
     }
+}
+
+@Composable
+private fun TransferLibraryDialog(
+    sourceName: String,
+    sourceCount: Int,
+    unit: String,
+    languageLabel: String,
+    candidates: List<Library>,
+    onDismiss: () -> Unit,
+    onConfirm: (target: Library, deleteSource: Boolean) -> Unit,
+) {
+    var selectedId by remember { mutableStateOf<String?>(null) }
+    var deleteSource by remember { mutableStateOf(false) }
+    val selected = candidates.firstOrNull { it.id == selectedId }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("转移字库") },
+        text = {
+            Column {
+                Text(
+                    text = "把「$sourceName」的 $sourceCount ${unit}转移到另一个${languageLabel}字库：",
+                    fontSize = 14.sp,
+                    lineHeight = 20.sp,
+                )
+                Spacer(Modifier.height(8.dp))
+                if (candidates.isEmpty()) {
+                    Text(
+                        text = "没有其他${languageLabel}字库。请先返回首页新建一个字库，再回来转移。",
+                        fontSize = 13.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                } else {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        candidates.forEach { lib ->
+                            SelectChip(
+                                text = "${lib.name}（${lib.entryCount} ${unit}）",
+                                selected = selectedId == lib.id,
+                                onClick = { selectedId = lib.id },
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = "目标字库中已存在的条目会自动跳过；转移后本字库会清空。",
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(checked = deleteSource, onCheckedChange = { deleteSource = it })
+                        Text("转移后删除当前字库", fontSize = 13.sp)
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = { selected?.let { onConfirm(it, deleteSource) } },
+                enabled = selected != null,
+            ) { Text("转移") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("取消") }
+        },
+    )
 }
 
 @Composable

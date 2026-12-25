@@ -193,4 +193,71 @@ class LibraryRepository(
         }
         refresh()
     }
+
+    /**
+     * 转移字库：把 [fromId] 的全部条目移动到 [toId]（同语言），目标库已有的条目跳过。
+     * 移动后 [fromId] 清空（字库本身保留）。整个过程在一个事务中完成。
+     */
+    suspend fun transferAllEntries(fromId: String, toId: String): TransferResult {
+        if (fromId == toId) return TransferResult(0, 0)
+        val result = io {
+            val w = db.writableDatabase
+            w.beginTransaction()
+            try {
+                val rows = ArrayList<Pair<String, String>>() // norm -> display，按原顺序
+                w.rawQuery(
+                    "SELECT norm, display FROM entry WHERE library_id = ? ORDER BY sort_index",
+                    arrayOf(fromId),
+                ).use { c ->
+                    while (c.moveToNext()) rows.add(c.getString(0) to c.getString(1))
+                }
+                val existing = HashSet<String>()
+                var nextIndex = 0
+                w.rawQuery(
+                    "SELECT norm, sort_index FROM entry WHERE library_id = ?",
+                    arrayOf(toId),
+                ).use { c ->
+                    while (c.moveToNext()) {
+                        existing.add(c.getString(0))
+                        nextIndex = maxOf(nextIndex, c.getInt(1) + 1)
+                    }
+                }
+                var moved = 0
+                var duplicated = 0
+                for ((norm, display) in rows) {
+                    if (norm in existing) {
+                        duplicated++
+                        continue
+                    }
+                    existing.add(norm)
+                    val values = ContentValues().apply {
+                        put("library_id", toId)
+                        put("norm", norm)
+                        put("display", display)
+                        put("sort_index", nextIndex++)
+                    }
+                    w.insertOrThrow("entry", null, values)
+                    moved++
+                }
+                w.delete("entry", "library_id = ?", arrayOf(fromId))
+                val now = System.currentTimeMillis()
+                w.execSQL(
+                    "UPDATE library SET updated_at = ? WHERE id = ? OR id = ?",
+                    arrayOf<Any>(now, fromId, toId),
+                )
+                w.setTransactionSuccessful()
+                TransferResult(moved, duplicated)
+            } finally {
+                w.endTransaction()
+            }
+        }
+        refresh()
+        return result
+    }
 }
+
+/** 字库转移结果：[moved] 实际移动到目标库的条目数，[duplicated] 目标库已存在而跳过的条目数。 */
+data class TransferResult(
+    val moved: Int,
+    val duplicated: Int,
+)

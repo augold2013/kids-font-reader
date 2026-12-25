@@ -11,6 +11,7 @@ import kotlin.math.max
  *
  * 口径（PLAN §5.4）：
  * - 只统计正文，标点、空白、数字不计入分母；英文功能词白名单既不计入分母也不计入字库外。
+ * - 字库外条目按「不同字/词」去重计数（同一个字库外字重复出现只算 1 个），分母仍是正文计分总字数/词数。
  * - 标题不计入比例，但「完全模式 / 0%」下标题中的字库外条目同样算不通过。
  * - 比例达标：目标为 0 时必须 out == 0；否则 out ≤ 目标个数 + max(1, 目标个数×25%)（「尽量少」原则）。
  * - 篇幅允许 ±15% 浮动；结尾必须自然完整。
@@ -55,7 +56,8 @@ object GeneratorValidator {
         val sentences = countSentences(output.body)
 
         val outMap = titleOutMap(bodyChars, lib)
-        val outCount = outMap.values.sum()
+        // 重复出现的字库外汉字只计一次（按不同字统计）
+        val outCount = outMap.size
         val ratio = if (total > 0) outCount.toDouble() / total else 0.0
 
         val target = request.effectiveRatioTarget
@@ -95,12 +97,12 @@ object GeneratorValidator {
             if (target <= 0.0) {
                 issues += ValidationIssue(
                     "OUT_OF_LIBRARY",
-                    "正文中有 $outCount 个汉字不在字库内：$names。完全模式下正文的每一个汉字都必须来自字库，请改写这些字。",
+                    "正文中有 $outCount 个不同的汉字不在字库内：$names。完全模式下正文的每一个汉字都必须来自字库，请改写这些字。",
                 )
             } else {
                 issues += ValidationIssue(
                     "RATIO",
-                    "字库外汉字过多：实际 $outCount 个 / 正文共 $total 个（${pct(ratio)}），目标不超过 ${pct(target)}；请把超出目标、且不在字库内的汉字（$names）改掉或删减。",
+                    "字库外汉字过多：不同汉字 $outCount 个（重复字只计一次）/ 正文共 $total 个（${pct(ratio)}），目标不超过 ${pct(target)}；请把超出目标、且不在字库内的汉字（$names）改掉或删减。",
                 )
             }
         }
@@ -122,7 +124,7 @@ object GeneratorValidator {
             targetRatio = target,
             ratioMet = ratioMet,
             lengthMet = lengthMet,
-            titleOutCount = titleOut.values.sum(),
+            titleOutCount = titleOut.size,
         )
         return ValidationReport(
             passed = issues.isEmpty(),
@@ -148,7 +150,7 @@ object GeneratorValidator {
                 outMap[norm] = if (prev == null) display to 1 else prev.first to (prev.second + 1)
             }
         }
-        val outCount = outMap.values.sumOf { it.second }
+        val outCount = outMap.size // 重复出现的字库外单词只计一次（按不同单词统计）
         val ratio = if (total > 0) outCount.toDouble() / total else 0.0
 
         val target = request.effectiveRatioTarget
@@ -193,7 +195,7 @@ object GeneratorValidator {
             } else {
                 issues += ValidationIssue(
                     "RATIO",
-                    "Too many out-of-library words: $outCount out of $total content words (${pct(ratio)}), target at most ${pct(target)}. Replace or remove the extra words: $names.",
+                    "Too many out-of-library words: $outCount distinct words (each distinct word counted once) out of $total content words (${pct(ratio)}), target at most ${pct(target)}. Replace or remove the extra words: $names.",
                 )
             }
         }
@@ -222,7 +224,7 @@ object GeneratorValidator {
             targetRatio = target,
             ratioMet = ratioMet,
             lengthMet = lengthMet,
-            titleOutCount = titleOutMap.values.sumOf { it.second },
+            titleOutCount = titleOutMap.size,
         )
         return ValidationReport(
             passed = issues.isEmpty(),

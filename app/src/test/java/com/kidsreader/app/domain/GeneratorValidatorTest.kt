@@ -100,6 +100,32 @@ class GeneratorValidatorTest {
     }
 
     @Test
+    fun zh_repeatedOutOfLibraryCharIsCountedOnlyOnce() {
+        val lib = "一二三".map { it.toString() }
+        // 正文 6 个字：「四」重复 3 次，但字库外不同汉字只有 1 个
+        val req = zhRequest(entries = lib, target = 6, allowOut = true, ratio = 0.2)
+        val report = GeneratorValidator.validate(req, out("一二三四四四。"))
+        assertEquals(6, report.stats.countedTotal)
+        assertEquals(1, report.stats.outOfLibCount)
+        // 1 ÷ 6 ≈ 16.7% ≤ 20% → 达标（旧口径 3 ÷ 6 = 50% 会不达标）
+        assertEquals(1.0 / 6.0, report.stats.ratio, 0.0001)
+        assertTrue(report.stats.ratioMet)
+        assertTrue(report.issues.toString(), report.passed)
+        // 条目列表仍保留出现次数供展示
+        assertEquals(3, report.bodyOutItems.first { it.text == "四" }.count)
+    }
+
+    @Test
+    fun zh_dedupeStillFailsWhenDistinctOutCharsExceedTarget() {
+        val lib = "一二三".map { it.toString() }
+        // 不同字库外汉字 2 个（四、五），target=6 × 0.1 = 0.6 → 容忍 1.6，2 > 1.6 不达标
+        val req = zhRequest(entries = lib, target = 6, allowOut = true, ratio = 0.1)
+        val report = GeneratorValidator.validate(req, out("一二三四五。"))
+        assertEquals(2, report.stats.outOfLibCount)
+        assertFalse(report.stats.ratioMet)
+    }
+
+    @Test
     fun zh_allowModeZeroRatioBehavesStrict() {
         val req = zhRequest(entries = "一二三".map { it.toString() }, target = 4, allowOut = true, ratio = 0.0)
         val report = GeneratorValidator.validate(req, out("一二三四。"))
@@ -202,6 +228,19 @@ class GeneratorValidatorTest {
         assertEquals(1, report.stats.outOfLibCount)
         assertTrue(report.stats.ratioMet)
         assertTrue(report.passed)
+    }
+
+    @Test
+    fun en_repeatedOutOfLibraryWordIsCountedOnlyOnce() {
+        val req = enRequest(entries = listOf("cat", "sat"), target = 10, allowOut = true, ratio = 0.2)
+        // 计分词：cat sat dog dog dog = 5；字库外不同单词只有 dog 1 个
+        val report = GeneratorValidator.validate(req, out("The cat sat on the dog dog dog."))
+        assertEquals(5, report.stats.countedTotal)
+        assertEquals(1, report.stats.outOfLibCount)
+        assertEquals(0.2, report.stats.ratio, 0.0001)
+        assertTrue(report.stats.ratioMet)
+        assertTrue(report.issues.toString(), report.passed)
+        assertEquals(3, report.bodyOutItems.first { it.text == "dog" }.count)
     }
 
     @Test

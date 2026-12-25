@@ -73,7 +73,7 @@ object PromptBuilder {
         } else {
             appendLine(
                 "【用字规则｜允许少量字库外汉字】正文中字库外汉字的目标占比不超过 ${(target * 100).roundToInt()}%" +
-                    "（字库外汉字数 ÷ 正文汉字总数，标点不算）。越少越好，不要为凑比例而硬塞字库外的字。" +
+                    "（不同的字库外汉字数 ÷ 正文汉字总数，标点不算，同一个字重复出现只计一次）。越少越好，不要为凑比例而硬塞字库外的字。" +
                     "必须优先使用最常见、最简单、6-12 岁儿童熟悉的字库外汉字。不得用同义字替换绕过限制。",
             )
             appendLine("【标题】标题中的字库外汉字不计入比例，但也尽量使用字库内汉字。")
@@ -144,7 +144,7 @@ object PromptBuilder {
         } else {
             appendLine(
                 "【Word rules | small allowance】At most ${(target * 100).roundToInt()}% of the content words in the body may be outside the library " +
-                    "(out-of-library words ÷ content words, excluding punctuation and function words). " +
+                    "(distinct out-of-library words ÷ content words, excluding punctuation and function words; each distinct out-of-library word is counted once no matter how often it repeats). " +
                     "Use as few as possible; prefer the simplest, most common words children know. " +
                     "Do not split words, misspell words, or invent words. " +
                     "These function words are always free and never counted: ${FunctionWords.EN_PROMPT_LIST}.",

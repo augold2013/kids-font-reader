@@ -177,6 +177,7 @@ class AnnotatedLayoutEngine(private val measurer: LayoutTextMeasurer) {
                     annotationWidth = annWidth,
                     charRange = slot.token.charRange,
                     colorArgb = slot.token.colorArgb,
+                    outOfLibrary = slot.token.outOfLibrary,
                 )
                 x += slot.width
             }

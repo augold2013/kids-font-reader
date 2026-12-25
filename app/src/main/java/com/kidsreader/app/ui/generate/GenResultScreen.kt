@@ -29,9 +29,11 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -64,9 +66,11 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kidsreader.app.AppContainer
 import com.kidsreader.app.core.layout.AnnotatedDocument
 import com.kidsreader.app.core.model.Language
+import com.kidsreader.app.core.model.Library
 import com.kidsreader.app.core.model.ReadingSettings
 import com.kidsreader.app.core.tts.TtsHighlight
 import com.kidsreader.app.core.tts.TtsLanguage
@@ -84,10 +88,12 @@ import com.kidsreader.app.export.ImageExporter
 import com.kidsreader.app.export.PdfExporter
 import com.kidsreader.app.export.PrintHelper
 import com.kidsreader.app.export.toExportColors
+import com.kidsreader.app.ui.article.SaveToArticleLibraryDialog
 import com.kidsreader.app.ui.components.AdaptiveContent
 import com.kidsreader.app.ui.components.BackButton
 import com.kidsreader.app.ui.components.ReaderButton
 import com.kidsreader.app.ui.components.ReaderOutlinedButton
+import com.kidsreader.app.ui.components.SelectChip
 import com.kidsreader.app.ui.components.layoutFade
 import com.kidsreader.app.ui.components.rememberLayoutFade
 import com.kidsreader.app.ui.components.rememberPressScale
@@ -131,6 +137,11 @@ fun GenResultScreen(
     val scrollState = rememberScrollState()
     var exportBusy by remember { mutableStateOf<String?>(null) }
     var exportNotice by remember { mutableStateOf<ExportNotice?>(null) }
+    // 长按字库外条目 -> 弹出「添加到字库」；已加入的条目记录 token -> (字库 id, 字库名)
+    var addTokenTarget by remember { mutableStateOf<String?>(null) }
+    var addedByToken by remember { mutableStateOf<Map<String, Pair<String, String>>>(emptyMap()) }
+    var showSaveArticleDialog by remember { mutableStateOf(false) }
+    val libraries by container.repository.libraries.collectAsStateWithLifecycle()
 
     val window = rememberWindowSize()
     val wide = window.isWideLayout
@@ -142,6 +153,7 @@ fun GenResultScreen(
         ttsPitch = container.prefs.ttsPitch.first()
         ttsPlayer.setRate(ttsRate)
         ttsPlayer.setPitch(ttsPitch)
+        container.repository.refresh()
     }
 
     // 退出阅读页 / 切后台：立即停止朗读并释放系统 TTS 引擎；再次回来点播放会按需重新初始化
@@ -175,8 +187,41 @@ fun GenResultScreen(
     val palette = remember(readingSettings.theme) { readingPalette(readingSettings.theme) }
 
     val successOutcome = outcome as? GenerationOutcome.Success
-    val document = remember(successOutcome) {
-        successOutcome?.let { container.annotatedDocumentBuilder.build(it.output, it.request) }
+
+    // 重新生成 / 视为合格会切换 outcome，之前「长按加入字库」的临时标记作废
+    LaunchedEffect(outcome) { addedByToken = emptyMap() }
+
+    // 把长按加入字库的条目并入请求快照，使该条目不再按「字库外」标注，并沿用目标字库的颜色/标注样式
+    val effectiveRequest: GenRequest? = remember(successOutcome?.request, addedByToken) {
+        var r = successOutcome?.request
+        addedByToken.forEach { (token, lib) -> r = r?.withAddedEntry(lib.first, lib.second, token) }
+        r
+    }
+    val document = remember(successOutcome?.output, effectiveRequest) {
+        val out = successOutcome?.output
+        if (out != null && effectiveRequest != null) {
+            container.annotatedDocumentBuilder.build(out, effectiveRequest)
+        } else {
+            null
+        }
+    }
+
+    fun addTokenToLibrary(token: String, library: Library) {
+        scope.launch {
+            try {
+                val r = container.repository.addEntries(library.id, token)
+                addedByToken = addedByToken + (token to (library.id to library.name))
+                val msg = if (r.added > 0) {
+                    "已把「$token」添加到字库「${library.name}」"
+                } else {
+                    "字库「${library.name}」中已有「$token」"
+                }
+                Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+            } catch (e: Exception) {
+                Toast.makeText(context, "添加失败：${e.message ?: "未知错误"}", Toast.LENGTH_SHORT).show()
+            }
+            addTokenTarget = null
+        }
     }
 
     // 与正文排版使用同一份解析后的读音（词典优先），避免卡片与正文标注不一致
@@ -327,6 +372,7 @@ fun GenResultScreen(
         onExportPdf = { exportPdf() },
         onExportImage = { exportImage() },
         onPrint = { printDocument() },
+        onSaveToArticle = { showSaveArticleDialog = true },
     )
 
     val ttsBar: @Composable (Boolean) -> Unit = { compact ->
@@ -434,6 +480,7 @@ fun GenResultScreen(
                             scrollState = scrollState,
                             fromHistory = !saveHistory,
                             note = readingNote,
+                            onLongPressOutOfLibrary = { token -> addTokenTarget = token },
                         )
                         Spacer(Modifier.height(24.dp))
                     }
@@ -479,6 +526,7 @@ fun GenResultScreen(
                                     Spacer(Modifier.height(10.dp))
                                     SuccessInfoSection(
                                         outcome = successOutcome,
+                                        request = effectiveRequest ?: successOutcome.request,
                                         resolvedReadings = resolvedReadings,
                                         actions = actions,
                                     )
@@ -535,10 +583,12 @@ fun GenResultScreen(
                                             scrollState = scrollState,
                                             fromHistory = !saveHistory,
                                             note = readingNote,
+                                            onLongPressOutOfLibrary = { token -> addTokenTarget = token },
                                         )
                                         Spacer(Modifier.height(12.dp))
                                         SuccessInfoSection(
                                             outcome = o,
+                                            request = effectiveRequest ?: o.request,
                                             resolvedReadings = resolvedReadings,
                                             actions = actions,
                                         )
@@ -598,6 +648,97 @@ fun GenResultScreen(
             }
         }
     }
+
+    // 长按字库外字/词 -> 选择要加入的字库
+    val addTarget = addTokenTarget
+    if (addTarget != null) {
+        val lang = (effectiveRequest ?: successOutcome?.request ?: initialRequest).language
+        AddToLibraryDialog(
+            token = addTarget,
+            language = lang,
+            libraries = libraries.filter { it.language == lang },
+            onDismiss = { addTokenTarget = null },
+            onPick = { lib -> addTokenToLibrary(addTarget, lib) },
+        )
+    }
+
+    // 存入文章库（生成结果页 / 视为合格文章后均可直接保存）
+    if (showSaveArticleDialog && successOutcome != null && effectiveRequest != null) {
+        SaveToArticleLibraryDialog(
+            subtitle = "「${successOutcome.output.title.trim().ifEmpty { "（无标题）" }}」",
+            articleRepo = container.articleRepository,
+            onDismiss = { showSaveArticleDialog = false },
+            onSaved = { showSaveArticleDialog = false },
+            onSave = { collectionId, _ ->
+                container.articleRepository.saveArticle(
+                    collectionId = collectionId,
+                    request = effectiveRequest,
+                    output = successOutcome.output,
+                    attempts = successOutcome.attempts,
+                    acceptedManually = successOutcome.acceptedManually,
+                )
+            },
+        )
+    }
+}
+
+/** 长按字库外条目后弹出：选择要加入的字库（同语言）。 */
+@Composable
+private fun AddToLibraryDialog(
+    token: String,
+    language: Language,
+    libraries: List<Library>,
+    onDismiss: () -> Unit,
+    onPick: (Library) -> Unit,
+) {
+    var selectedId by remember { mutableStateOf<String?>(null) }
+    val selected = libraries.firstOrNull { it.id == selectedId }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("添加到字库") },
+        text = {
+            Column {
+                Text(
+                    text = "把「$token」添加到哪个${language.label}字库？",
+                    fontSize = 14.sp,
+                    lineHeight = 20.sp,
+                )
+                Spacer(Modifier.height(8.dp))
+                if (libraries.isEmpty()) {
+                    Text(
+                        text = "还没有${language.label}字库。请先返回首页新建字库后再添加。",
+                        fontSize = 13.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                } else {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        libraries.forEach { lib ->
+                            SelectChip(
+                                text = "${lib.name}（${lib.entryCount} ${lib.language.unit}）",
+                                selected = selectedId == lib.id,
+                                onClick = { selectedId = lib.id },
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = "添加后，当前页面的这个${if (language == Language.ZH) "字" else "单词"}会按该字库的样式重新显示。",
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = { selected?.let(onPick) },
+                enabled = selected != null,
+            ) { Text("添加") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("取消") }
+        },
+    )
 }
 
 @Composable
@@ -646,6 +787,7 @@ private class ResultActions(
     val onExportPdf: () -> Unit,
     val onExportImage: () -> Unit,
     val onPrint: () -> Unit,
+    val onSaveToArticle: () -> Unit,
 )
 
 /**
@@ -661,6 +803,7 @@ private fun ReadingSection(
     scrollState: ScrollState,
     fromHistory: Boolean,
     note: String? = null,
+    onLongPressOutOfLibrary: ((String) -> Unit)? = null,
 ) {
     val density = LocalDensity.current
     var readerTopPx by remember { mutableFloatStateOf(0f) }
@@ -700,6 +843,7 @@ private fun ReadingSection(
             palette = palette,
             highlight = highlight,
             onHighlightAnchorChange = { anchor -> highlightAnchorPx = anchor },
+            onLongPressOutOfLibrary = onLongPressOutOfLibrary,
             modifier = Modifier.padding(
                 horizontal = settings.marginHorizontalDp.dp,
                 vertical = 18.dp,
@@ -709,7 +853,7 @@ private fun ReadingSection(
     Spacer(Modifier.height(8.dp))
     Text(
         text = (note ?: if (fromHistory) "历史记录回看" else "已自动保存到历史记录") +
-            " · 点右上角「Aa」可调整字号、标注字号、行高、字距、段距、页边距与护眼/夜间模式",
+            " · 长按字库外的字/词可添加到字库 · 点右上角「Aa」可调整字号、标注字号、行高、字距、段距、页边距与护眼/夜间模式",
         fontSize = 12.sp,
         lineHeight = 17.sp,
         color = palette.muted,
@@ -720,12 +864,12 @@ private fun ReadingSection(
 @Composable
 private fun SuccessInfoSection(
     outcome: GenerationOutcome.Success,
+    request: GenRequest,
     resolvedReadings: Map<String, String>,
     actions: ResultActions,
 ) {
     val palette = actions.palette
     val report = outcome.report
-    val request = outcome.request
     val generating = actions.generating
     val exportBusy = actions.exportBusy
 
@@ -738,7 +882,13 @@ private fun SuccessInfoSection(
         palette = palette,
     )
 
-    val outItems = report.bodyOutItems + report.titleOutItems.filter { t -> report.bodyOutItems.none { it.text == t.text } }
+    // 已通过长按加入字库的条目不再计入「字库外条目」展示
+    fun keyOf(text: String): String = if (request.language == Language.EN) text.lowercase() else text
+    val libKeys = request.entries.map { keyOf(it) }.toHashSet()
+    val bodyOut = report.bodyOutItems.filter { keyOf(it.text) !in libKeys }
+    val titleOutAll = report.titleOutItems.filter { keyOf(it.text) !in libKeys }
+    val titleOut = titleOutAll.filter { t -> bodyOut.none { keyOf(it.text) == keyOf(t.text) } }
+    val outItems = bodyOut + titleOut
     Spacer(Modifier.height(12.dp))
     Surface(
         shape = RoundedCornerShape(14.dp),
@@ -749,7 +899,7 @@ private fun SuccessInfoSection(
         Column(modifier = Modifier.padding(14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    text = "字库外条目（${report.bodyOutItems.size + report.titleOutItems.size}）",
+                    text = "字库外条目（${outItems.size}）",
                     fontSize = 13.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = palette.text,
@@ -776,10 +926,10 @@ private fun SuccessInfoSection(
                     lineHeight = 26.sp,
                     color = palette.text,
                 )
-                if (report.titleOutItems.isNotEmpty()) {
+                if (titleOutAll.isNotEmpty()) {
                     Spacer(Modifier.height(6.dp))
                     Text(
-                        text = "（含标题中的：${report.titleOutItems.joinToString("、") { it.text }}，标题不计入比例）",
+                        text = "（含标题中的：${titleOutAll.joinToString("、") { it.text }}，标题不计入比例）",
                         fontSize = 12.sp,
                         color = palette.muted,
                     )
@@ -809,6 +959,18 @@ private fun SuccessInfoSection(
             borderColor = palette.cardBorder,
         ) { Text("复制全文") }
     }
+
+    Spacer(Modifier.height(10.dp))
+    ReaderOutlinedButton(
+        onClick = actions.onSaveToArticle,
+        enabled = !generating,
+        modifier = Modifier.fillMaxWidth(),
+        height = 46.dp,
+        shape = RoundedCornerShape(12.dp),
+        contentColor = palette.text,
+        borderColor = palette.cardBorder,
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+    ) { Text("存入文章库", fontSize = 14.sp) }
 
     Spacer(Modifier.height(10.dp))
     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -918,8 +1080,8 @@ private fun StatsCard(
             if (stats.targetRatio > 0.0) {
                 Spacer(Modifier.height(2.dp))
                 Text(
-                    "统计口径：字库外 ${stats.outOfLibCount} ÷ 正文计分 ${stats.countedTotal}（不含标点" +
-                        if (request.language == Language.EN) "与功能词）" else "）",
+                    "统计口径：字库外不同条目 ${stats.outOfLibCount} ÷ 正文计分 ${stats.countedTotal}（不含标点" +
+                        (if (request.language == Language.EN) "与功能词" else "") + "，重复的字库外条目只计一次）",
                     fontSize = 12.sp,
                     color = palette.onAccentSoft,
                 )
