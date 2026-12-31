@@ -15,6 +15,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
@@ -97,6 +98,7 @@ private data class TokenBox(
     val bottom: Float,
     val text: String = "",
     val outOfLibrary: Boolean = false,
+    val kind: TokenKind = TokenKind.OTHER,
 )
 
 /**
@@ -112,6 +114,8 @@ private data class TokenBox(
  * @param onHighlightAnchorChange 高亮首个命中 token 的顶部 y 坐标（相对本视图，像素）；无高亮时为 null。
  *                                供阅读页在长文中自动滚动跟随朗读位置。
  * @param onLongPressOutOfLibrary 长按到「字库外」的汉字/单词时回调其正文文本（不含标注），供调用方弹出「添加到字库」。
+ * @param onTapCharacter 点击到单个中文汉字（正文或标题的 [TokenKind.CJK] token）时回调该字，供调用方弹出田字格卡片；
+ *                       英文单词、标点、空白、数字不触发。与长按、朗读高亮手势互不冲突。
  */
 @Composable
 fun AnnotatedReadingView(
@@ -122,6 +126,7 @@ fun AnnotatedReadingView(
     highlight: TtsHighlight? = null,
     onHighlightAnchorChange: ((Float?) -> Unit)? = null,
     onLongPressOutOfLibrary: ((String) -> Unit)? = null,
+    onTapCharacter: ((String) -> Unit)? = null,
 ) {
     val textMeasurer = rememberTextMeasurer()
     val density = LocalDensity.current
@@ -198,12 +203,20 @@ fun AnnotatedReadingView(
         }
         val highlightColor = palette.annotation.copy(alpha = 0.28f)
 
+        // 可点击提示：给每个中文单字下方画一条浅色圆角下划线，让用户一眼看出「字可以点」
+        val tapHintBoxes = remember(tokenBoxes, onTapCharacter != null) {
+            if (onTapCharacter == null) emptyList() else tokenBoxes.filter { it.kind == TokenKind.CJK }
+        }
+        val tapHintStroke = with(density) { 2.dp.toPx() }
+        val tapHintColor = palette.annotation.copy(alpha = if (palette.isDark) 0.55f else 0.38f)
+
         val anchor = hitBoxes.firstOrNull()?.top
         val currentOnAnchor by rememberUpdatedState(onHighlightAnchorChange)
         LaunchedEffect(anchor) {
             currentOnAnchor?.invoke(anchor)
         }
         val currentOnLongPress by rememberUpdatedState(onLongPressOutOfLibrary)
+        val currentOnTapCharacter by rememberUpdatedState(onTapCharacter)
 
         Canvas(
             modifier = Modifier
@@ -211,6 +224,19 @@ fun AnnotatedReadingView(
                 .height(with(density) { layout.heightPx.toDp() })
                 .pointerInput(tokenBoxes) {
                     detectTapGestures(
+                        onTap = { pos ->
+                            if (currentOnTapCharacter != null) {
+                                // 仅命中中文单字 token（标题与正文一致）；英文单词/标点/数字不弹卡
+                                val hit = tokenBoxes.firstOrNull { box ->
+                                    box.kind == TokenKind.CJK &&
+                                        pos.x >= box.left && pos.x <= box.right &&
+                                        pos.y >= box.top && pos.y <= box.bottom
+                                }
+                                if (hit != null) {
+                                    currentOnTapCharacter?.invoke(hit.text)
+                                }
+                            }
+                        },
                         onLongPress = { pos ->
                             val hit = tokenBoxes.firstOrNull { box ->
                                 box.outOfLibrary &&
@@ -231,6 +257,27 @@ fun AnnotatedReadingView(
                     topLeft = Offset(box.left, box.top),
                     size = Size(box.right - box.left, box.bottom - box.top),
                     cornerRadius = CornerRadius(cornerPx, cornerPx),
+                )
+            }
+            for (box in tapHintBoxes) {
+                // TokenBox 在原字格基础上外扩了 padX/padY；还原出字格本身的位置
+                val cellLeft = box.left + padX
+                val cellRight = box.right - padX
+                val cellTop = box.top + padY
+                val cellHeight = box.bottom - box.top - padY * 2f
+                val cellWidth = cellRight - cellLeft
+                if (cellWidth <= 0f || cellHeight <= 0f) continue
+                // 下划线居中、约为字格宽度的 76%。
+                // cellHeight = 1.18 × 字号，而汉字墨迹最低笔画约在 cellTop + 1.20 × 字号；
+                // 取 1.127 × cellHeight ≈ 1.33 × 字号，让下划线紧贴字形底部下方（约 2px 间隙）又不碰到下一行拼音。
+                val inset = cellWidth * 0.12f
+                val y = cellTop + cellHeight * 1.127f
+                drawLine(
+                    color = tapHintColor,
+                    start = Offset(cellLeft + inset, y),
+                    end = Offset(cellRight - inset, y),
+                    strokeWidth = tapHintStroke,
+                    cap = StrokeCap.Round,
                 )
             }
             for (item in drawItems) {
@@ -264,6 +311,7 @@ private fun buildTokenBoxes(
                 bottom = bottom,
                 text = token.text,
                 outOfLibrary = token.outOfLibrary,
+                kind = token.kind,
             )
         }
     }

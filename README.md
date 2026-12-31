@@ -4,7 +4,7 @@
 
 小字库是一款 **Android 离线优先** 的儿童阅读材料生成 App（Kotlin + Jetpack Compose）。家长在本地管理中 / 英文字库，把「字库内容、目标篇幅、字库外比例、主题」编译成强约束 Prompt，调用**你自己配置的 OpenAI 兼容接口**生成文章；客户端用确定性校验器复核结果（字库外比例、篇幅、安全禁词、逐字对齐），不合格自动带着具体原因重试；通过后渲染为「正文 + 拼音 / 音标逐字对齐」的阅读页，支持系统朗读逐字高亮，并可导出 PDF / 图片 / 打印。
 
-- 版本：**1.0.1**
+- 版本：**1.1.0**
 - 包名：`com.kidsreader.app`
 - 系统要求：Android 8.0+（minSdk 26），targetSdk 37
 - 权限：仅 `INTERNET`（只用于调用你自己配置的 AI 接口）
@@ -40,6 +40,12 @@
 - 所有设置实时生效并持久化到本机（DataStore）
 - 在生成结果页、历史回看页或文章库回看页长按字库外的字 / 词，可直接添加到同语言的任一文字库，当前页面立即按新字库重建
 
+### 田字格识字卡片
+- 在生成结果页、历史回看页或文章库回看页，每个可点击的中文汉字下方都有一条与主题协调的浅色圆角下划线作为提示（仅屏幕显示，不影响导出）；点击带下划线的汉字弹出「田字格卡片」：朱红田字格 + 内置楷体大字（霞鹜文楷 GB）+ 上方拼音 + 下方组词；点卡片外空白或返回键关闭
+- 拼音由 `PinyinProvider` 生成（与正文标注同一来源）；组词优先使用 AI 回传，本地完整词库兜底，去重后取前 6 个
+- 英文单词、标点、数字不弹卡；与长按加入字库、朗读高亮互不冲突
+- 内置字体为霞鹜文楷 GB 轻便版整包（SIL OFL 1.1，`res/font/wenkai_gb.ttf`，不子集化）；未收录的字由系统字体兜底，不出现豆腐块
+
 ### 系统朗读（TTS）
 - 仅使用 Android 系统 `TextToSpeech`：不接云 TTS、不下载模型、**不新增权限**
 - 播放 / 暂停 / 继续 / 停止；语速、音调 0.5–2.0（默认 1.0），调整后记忆到本机
@@ -65,6 +71,7 @@
 - API Key 使用 Android Keystore 生成的 AES-256-GCM 密钥加密后保存在本机，不写入日志、不随系统备份导出
 - 默认仅允许 HTTPS；仅对模拟器回环地址（`10.0.2.2` / `127.0.0.1` / `localhost`）放行明文联调
 - 无账号、无云同步、无广告、无统计 SDK；源码中无任何日志输出
+- 田字格卡片与组词词库完全离线：组词只读取 APK 内置的 `assets/words/ci_ku.json`，运行期不联网、不分词、不新增权限（不申请录音等权限）
 - 内置安全禁词过滤（中文 50+ 词、英文 70+ 词元），命中即判不通过并重试
 - 不收集任何儿童个人信息
 
@@ -154,6 +161,26 @@ I don't like ice-cream. Apple, apple, banana!
 
 ---
 
+## 组词词库与字体（构建期工具）
+
+- **字体**：`app/src/main/res/font/wenkai_gb.ttf` 为霞鹜文楷 GB 轻便版 Regular 整包（约 13.3 MB，SIL OFL 1.1），许可原文保留在 `app/src/main/assets/fonts/OFL.txt`。Compose 通过 `Font(R.font.wenkai_gb)` 直接加载，不子集化、不动态下载、不依赖系统楷体。
+- **组词词库**：运行期只读取 `app/src/main/assets/words/ci_ku.json`（结构 `{"字":["词1","词2",...]}`，数组已按词频降序），首次访问在 IO 线程解析并缓存。当前仓库内的完整词库由 `thuocl/` 下 9 个 THUOCL 分类词表（129,799 行、84,950 个唯一词）生成：**5,339 字 / 64,702 条组词，约 886 KB**，首次解析为百毫秒级；若补齐 THUOCL 全部分类词表重新生成，完整词库约 2–4 MB。运行期只做「读 JSON + 合并」，不分词、不联网。
+- **词库生成脚本**（构建期 Python 工具，不进 App 运行期、不打进 APK）：
+
+```powershell
+# 1) 下载 THUOCL 分类词表（每行「词<TAB>词频DF」，UTF-8），放到 thuocl/ 目录
+#    来源：https://github.com/thunlp/THUOCL
+# 2) 生成完整组词词库（词长 2~4、纯中文、过滤不适龄词、非首字也可查、每字最多 24 个）
+python scripts/build_ci_ku.py --dict thuocl --out app/src/main/assets/words/ci_ku.json --also-index-nonhead
+# 可选优化：从字库数据库导出用字，只生成字库用字的精简词库（主线不依赖）
+python scripts/export_library_chars.py --db kids_reader.db --out my_library_chars.txt
+python scripts/build_ci_ku.py --dict thuocl --out app/src/main/assets/words/ci_ku.json --keep-chars my_library_chars.txt
+```
+
+- 常用参数：`--dict`（文件或目录，可多次传入）、`--format thuocl`、`--out`、`--max-per-char 24`、`--min-word-len 2`、`--max-word-len 4`、`--also-index-nonhead`、`--keep-chars`（可选）。脚本运行结束会在 stderr 打印「生成 X 字 / Y 条组词」。
+
+---
+
 ## 技术栈
 
 | 项 | 选型 |
@@ -166,7 +193,7 @@ I don't like ice-cream. Apple, apple, banana!
 | 网络 | OkHttp 5 + kotlinx.serialization（OpenAI 兼容接口，仅 HTTPS） |
 | 朗读 | Android 系统 `TextToSpeech` + `UtteranceProgressListener.onRangeStart` |
 | 导出 | `PdfDocument` 自绘 A4 多页 / `Bitmap` 长图 / 系统 `PrintManager`，与屏幕共用排版引擎 |
-| 测试 | JUnit 4（JVM 单元测试 120 项） |
+| 测试 | JUnit 4（JVM 单元测试 150 项） |
 
 ---
 
@@ -184,8 +211,12 @@ kids-font-reader/
 │  ├─ data/          # SQLite 仓库、DataStore、Keystore 密钥存储
 │  ├─ domain/        # Prompt 编译、输出解析、确定性校验器、安全禁词、生成引擎
 │  ├─ export/        # PDF / 图片 / 打印导出与分页
-│  └─ ui/            # Compose 页面（library / generate / reader / history / settings / theme）
-├─ app/src/test/     # JVM 单元测试（120 项）
+│  └─ ui/            # Compose 页面（library / generate / reader / character / history / settings / theme）
+├─ app/src/main/assets/
+│  ├─ fonts/OFL.txt  # 霞鹜文楷 GB 字体许可（SIL OFL 1.1）
+│  └─ words/ci_ku.json # 组词词库（构建期生成）
+├─ scripts/          # 构建期 Python 工具（THUOCL 转词库、导出字库用字）
+├─ app/src/test/     # JVM 单元测试（150 项）
 ├─ docs/             # 开发过程截图与导出样例
 ├─ PLAN.md           # 技术方案、里程碑与验收记录（M0–M9）
 └─ CHANGELOG.md      # 版本更新日志
@@ -196,7 +227,7 @@ kids-font-reader/
 ## 文档
 
 - [`PLAN.md`](PLAN.md)：需求对照、技术选型、里程碑 M0–M9 的实现与验收记录
-- [`CHANGELOG.md`](CHANGELOG.md)：版本更新日志（v1.0.1 内容可直接作为 GitHub Release 说明）
+- [`CHANGELOG.md`](CHANGELOG.md)：版本更新日志（v1.1.0 内容可直接作为 GitHub Release 说明）
 - [`docs/`](docs/)：各阶段界面截图、导出 PDF / PNG 样例
 
 ---
