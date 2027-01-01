@@ -5,6 +5,7 @@
 小字库是一款 **Android 离线优先** 的儿童阅读材料生成 App（Kotlin + Jetpack Compose）。家长在本地管理中 / 英文字库，把「字库内容、目标篇幅、字库外比例、主题」编译成强约束 Prompt，调用**你自己配置的 OpenAI 兼容接口**生成文章；客户端用确定性校验器复核结果（字库外比例、篇幅、安全禁词、逐字对齐），不合格自动带着具体原因重试；通过后渲染为「正文 + 拼音 / 音标逐字对齐」的阅读页，支持系统朗读逐字高亮，并可导出 PDF / 图片 / 打印。
 
 - 版本：**1.1.0**
+- 许可证：[MIT License](LICENSE)（内置字体与词库等第三方组件见文末「许可证」）
 - 包名：`com.kidsreader.app`
 - 系统要求：Android 8.0+（minSdk 26），targetSdk 37
 - 权限：仅 `INTERNET`（只用于调用你自己配置的 AI 接口）
@@ -244,4 +245,10 @@ kids-font-reader/
 
 ## 许可证
 
-本仓库暂未声明开源许可证。
+本项目源码以 [MIT License](LICENSE) 开源，Copyright (c) 2026-2027 augold2013。你可以自由使用、复制、修改、合并、发布、分发、再许可和/或销售本项目的软件副本，但需保留上述版权声明与许可声明。
+
+### 第三方组件与数据
+
+- **霞鹜文楷 GB 字体**：`app/src/main/res/font/wenkai_gb.ttf` 为霞鹜文楷 GB 轻便版整包，依 **SIL Open Font License 1.1** 授权，版权归 LXGW 及 The Klee Project Authors 所有；许可原文见 [`app/src/main/assets/fonts/OFL.txt`](app/src/main/assets/fonts/OFL.txt)。该字体许可独立于本项目源码的 MIT 许可证。
+- **组词词库**：`app/src/main/assets/words/ci_ku.json` 由 `scripts/build_ci_ku.py` 基于 THUOCL 分类词表构建生成；THUOCL 数据的版权与使用条款归其原作者（清华大学自然语言处理与社会人文计算实验室等）所有，再分发或商用请遵循 THUOCL 原始许可。
+- **AI 服务**：应用本身不内置任何 AI 模型或 API Key，用户需自行配置兼容 OpenAI 接口的服务商，并遵守对应服务商的条款与隐私政策。
