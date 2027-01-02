@@ -2,6 +2,7 @@ package com.kidsreader.app.ui.library
 
 import android.net.Uri
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
@@ -23,6 +24,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -108,8 +110,11 @@ fun LibraryEditScreen(
     var pasteText by remember { mutableStateOf("") }
     var fileError by remember { mutableStateOf<String?>(null) }
     var reloadKey by remember { mutableIntStateOf(0) }
-    var removeTarget by remember { mutableStateOf<Entry?>(null) }
     var showTransfer by remember { mutableStateOf(false) }
+    // 删除模式：点「选字删除」进入，单击字块选中，点底部「确定」后二次确认再删除并退出
+    var deleteMode by remember { mutableStateOf(false) }
+    var deleteSelection by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var showDeleteConfirm by remember { mutableStateOf(false) }
     // 短按中文字块弹出的组词田字格卡片（仅中文库；英文单词不弹中文卡片）
     var cardChar by remember { mutableStateOf<String?>(null) }
 
@@ -140,6 +145,37 @@ fun LibraryEditScreen(
             throw e
         } catch (e: Exception) {
             fileError = "保存失败：${e.message ?: "未知错误"}"
+        }
+    }
+
+    fun exitDeleteMode() {
+        deleteMode = false
+        deleteSelection = emptySet()
+        showDeleteConfirm = false
+    }
+
+    fun enterDeleteMode() {
+        if (entries.isEmpty()) return
+        cardChar = null
+        deleteSelection = emptySet()
+        deleteMode = true
+    }
+
+    fun deleteSelected(targets: List<Entry>) {
+        if (targets.isEmpty()) return
+        showDeleteConfirm = false
+        scope.launch {
+            try {
+                for (t in targets) repository.removeEntry(libraryId, t.norm)
+                reloadKey++
+                deleteSelection = emptySet()
+                deleteMode = false
+                Toast.makeText(context, "已删除 ${targets.size} ${language.unit}", Toast.LENGTH_SHORT).show()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                fileError = "删除失败：${e.message ?: "未知错误"}"
+            }
         }
     }
 
@@ -207,6 +243,10 @@ fun LibraryEditScreen(
         "还没有字。\n在上方输入、批量粘贴，或导入 txt 文件。\n会自动去掉重复的字。"
     else "还没有单词。\n在上方输入、批量粘贴，或导入 txt 文件。\n会自动去掉重复的单词（不区分大小写）。"
 
+    val handleBack: () -> Unit = { if (deleteMode) exitDeleteMode() else onBack() }
+
+    BackHandler(enabled = deleteMode) { exitDeleteMode() }
+
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
@@ -227,9 +267,9 @@ fun LibraryEditScreen(
                         )
                     }
                 },
-                navigationIcon = { BackButton(onClick = onBack) },
+                navigationIcon = { BackButton(onClick = handleBack) },
                 actions = {
-                    if (entries.isNotEmpty()) {
+                    if (entries.isNotEmpty() && !deleteMode) {
                         TextButton(onClick = { showTransfer = true }) { Text("转移字库") }
                     }
                 },
@@ -237,6 +277,44 @@ fun LibraryEditScreen(
                     containerColor = MaterialTheme.colorScheme.background,
                 ),
             )
+        },
+        bottomBar = {
+            if (deleteMode) {
+                Surface(
+                    color = MaterialTheme.colorScheme.surface,
+                    shadowElevation = 8.dp,
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .navigationBarsPadding()
+                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        ReaderOutlinedButton(
+                            onClick = { exitDeleteMode() },
+                            modifier = Modifier.weight(1f),
+                            height = 48.dp,
+                            shape = RoundedCornerShape(12.dp),
+                        ) { Text("取消") }
+                        ReaderButton(
+                            onClick = { showDeleteConfirm = true },
+                            enabled = deleteSelection.isNotEmpty(),
+                            modifier = Modifier.weight(1f),
+                            height = 48.dp,
+                            shape = RoundedCornerShape(12.dp),
+                            containerColor = MaterialTheme.colorScheme.error,
+                            contentColor = MaterialTheme.colorScheme.onError,
+                        ) {
+                            Text(
+                                if (deleteSelection.isEmpty()) "确定"
+                                else "确定（${deleteSelection.size}）",
+                            )
+                        }
+                    }
+                }
+            }
         },
     ) { padding ->
         if (wide) {
@@ -284,19 +362,26 @@ fun LibraryEditScreen(
                     ) { Text("添加") }
 
                     Spacer(Modifier.height(10.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         ReaderOutlinedButton(
                             onClick = { showPaste = true },
                             shape = RoundedCornerShape(12.dp),
                             height = 44.dp,
                             modifier = Modifier.weight(1f),
-                        ) { Text("批量粘贴") }
+                        ) { Text("批量粘贴", fontSize = 14.sp, maxLines = 1) }
                         ReaderOutlinedButton(
                             onClick = { filePicker.launch(arrayOf("text/*")) },
                             shape = RoundedCornerShape(12.dp),
                             height = 44.dp,
                             modifier = Modifier.weight(1f),
-                        ) { Text("导入文件") }
+                        ) { Text("导入文件", fontSize = 14.sp, maxLines = 1) }
+                        ReaderOutlinedButton(
+                            onClick = { enterDeleteMode() },
+                            enabled = entries.isNotEmpty() && !deleteMode,
+                            shape = RoundedCornerShape(12.dp),
+                            height = 44.dp,
+                            modifier = Modifier.weight(1f),
+                        ) { Text("选字删除", fontSize = 14.sp, maxLines = 1) }
                     }
 
                     AnimatedVisibility(
@@ -315,12 +400,20 @@ fun LibraryEditScreen(
                     }
                     Spacer(Modifier.height(14.dp))
                     Text(
-                        text = if (language == Language.ZH)
-                            "提示：点字块可看田字格与组词，点右侧的 × 可删除该条目；重复内容会自动去重。"
-                        else "提示：点字块右侧的 × 可删除该条目；重复内容会自动去重。",
+                        text = if (deleteMode) {
+                            "删除模式：点字块选中要删除的条目，再点底部「确定」并确认。"
+                        } else if (language == Language.ZH) {
+                            "提示：点字块可看田字格与组词；删除请点上方「选字删除」；重复内容会自动去重。"
+                        } else {
+                            "提示：删除请点上方「选字删除」；重复内容会自动去重。"
+                        },
                         fontSize = 12.sp,
                         lineHeight = 18.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = if (deleteMode) {
+                            MaterialTheme.colorScheme.error
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
                     )
                     Spacer(Modifier.height(24.dp))
                 }
@@ -358,11 +451,19 @@ fun LibraryEditScreen(
                             items(entries, key = { it.norm }) { entry ->
                                 EntryChip(
                                     display = entry.display,
-                                    onRemove = { removeTarget = entry },
-                                    onClick = if (language == Language.ZH) {
-                                        { cardChar = entry.display }
-                                    } else {
-                                        null
+                                    selectedForDelete = deleteMode && entry.norm in deleteSelection,
+                                    onClick = when {
+                                        deleteMode -> {
+                                            {
+                                                deleteSelection = if (entry.norm in deleteSelection) {
+                                                    deleteSelection - entry.norm
+                                                } else {
+                                                    deleteSelection + entry.norm
+                                                }
+                                            }
+                                        }
+                                        language == Language.ZH -> { { cardChar = entry.display } }
+                                        else -> null
                                     },
                                     modifier = Modifier.animateItem(),
                                 )
@@ -412,19 +513,26 @@ fun LibraryEditScreen(
                     }
 
                     Spacer(Modifier.height(10.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         ReaderOutlinedButton(
                             onClick = { showPaste = true },
                             shape = RoundedCornerShape(12.dp),
                             height = 44.dp,
                             modifier = Modifier.weight(1f),
-                        ) { Text("批量粘贴") }
+                        ) { Text("批量粘贴", fontSize = 14.sp, maxLines = 1) }
                         ReaderOutlinedButton(
                             onClick = { filePicker.launch(arrayOf("text/*")) },
                             shape = RoundedCornerShape(12.dp),
                             height = 44.dp,
                             modifier = Modifier.weight(1f),
-                        ) { Text("导入文件") }
+                        ) { Text("导入文件", fontSize = 14.sp, maxLines = 1) }
+                        ReaderOutlinedButton(
+                            onClick = { enterDeleteMode() },
+                            enabled = entries.isNotEmpty() && !deleteMode,
+                            shape = RoundedCornerShape(12.dp),
+                            height = 44.dp,
+                            modifier = Modifier.weight(1f),
+                        ) { Text("选字删除", fontSize = 14.sp, maxLines = 1) }
                     }
 
                     AnimatedVisibility(
@@ -440,6 +548,15 @@ fun LibraryEditScreen(
                                 modifier = Modifier.padding(top = 8.dp),
                             )
                         }
+                    }
+
+                    if (deleteMode) {
+                        Text(
+                            text = "删除模式：点字块选中要删除的${if (language == Language.ZH) "字" else "单词"}，再点底部「确定」并确认。",
+                            fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.padding(top = 8.dp),
+                        )
                     }
 
                     Spacer(Modifier.height(12.dp))
@@ -470,11 +587,19 @@ fun LibraryEditScreen(
                             items(entries, key = { it.norm }) { entry ->
                                 EntryChip(
                                     display = entry.display,
-                                    onRemove = { removeTarget = entry },
-                                    onClick = if (language == Language.ZH) {
-                                        { cardChar = entry.display }
-                                    } else {
-                                        null
+                                    selectedForDelete = deleteMode && entry.norm in deleteSelection,
+                                    onClick = when {
+                                        deleteMode -> {
+                                            {
+                                                deleteSelection = if (entry.norm in deleteSelection) {
+                                                    deleteSelection - entry.norm
+                                                } else {
+                                                    deleteSelection + entry.norm
+                                                }
+                                            }
+                                        }
+                                        language == Language.ZH -> { { cardChar = entry.display } }
+                                        else -> null
                                     },
                                     modifier = Modifier.animateItem(),
                                 )
@@ -528,30 +653,32 @@ fun LibraryEditScreen(
         )
     }
 
-    removeTarget?.let { target ->
+    if (showDeleteConfirm) {
+        val targets = entries.filter { it.norm in deleteSelection }
         AlertDialog(
-            onDismissRequest = { removeTarget = null },
+            onDismissRequest = { showDeleteConfirm = false },
             title = { Text("删除条目") },
-            text = { Text("确定从字库中删除「${target.display}」吗？删除后无法恢复。") },
+            text = {
+                Column {
+                    Text("确定删除选中的 ${targets.size} ${language.unit}吗？删除后无法恢复。")
+                    if (targets.isNotEmpty()) {
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            text = targets.take(20).joinToString("、") { it.display } +
+                                if (targets.size > 20) "…" else "",
+                            fontSize = 14.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            },
             confirmButton = {
-                TextButton(
-                    onClick = {
-                        removeTarget = null
-                        scope.launch {
-                            try {
-                                repository.removeEntry(libraryId, target.norm)
-                                reloadKey++
-                            } catch (e: CancellationException) {
-                                throw e
-                            } catch (e: Exception) {
-                                fileError = "删除失败：${e.message ?: "未知错误"}"
-                            }
-                        }
-                    },
-                ) { Text("删除", color = MaterialTheme.colorScheme.error) }
+                TextButton(onClick = { deleteSelected(targets) }) {
+                    Text("删除", color = MaterialTheme.colorScheme.error)
+                }
             },
             dismissButton = {
-                TextButton(onClick = { removeTarget = null }) { Text("取消") }
+                TextButton(onClick = { showDeleteConfirm = false }) { Text("取消") }
             },
         )
     }
@@ -678,7 +805,7 @@ private fun TransferLibraryDialog(
 @Composable
 private fun EntryChip(
     display: String,
-    onRemove: () -> Unit,
+    selectedForDelete: Boolean,
     modifier: Modifier = Modifier,
     onClick: (() -> Unit)? = null,
 ) {
@@ -686,44 +813,47 @@ private fun EntryChip(
     val scale = rememberPressScale(interaction, pressedScale = 0.93f)
     Surface(
         shape = RoundedCornerShape(12.dp),
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        color = if (selectedForDelete) {
+            MaterialTheme.colorScheme.errorContainer
+        } else {
+            MaterialTheme.colorScheme.surface
+        },
+        border = BorderStroke(
+            if (selectedForDelete) 1.5.dp else 1.dp,
+            if (selectedForDelete) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.outlineVariant,
+        ),
         modifier = modifier.graphicsLayer {
             scaleX = scale
             scaleY = scale
         },
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.padding(start = 10.dp, end = 2.dp, top = 2.dp, bottom = 2.dp),
+        Box(
+            modifier = Modifier
+                .clip(RoundedCornerShape(12.dp))
+                .then(
+                    if (onClick != null) {
+                        Modifier.clickable(
+                            interactionSource = interaction,
+                            indication = null,
+                            onClick = onClick,
+                        )
+                    } else {
+                        Modifier
+                    },
+                )
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            contentAlignment = Alignment.Center,
         ) {
             Text(
                 text = display,
                 fontSize = 17.sp,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                modifier = if (onClick != null) {
-                    Modifier
-                        .clip(RoundedCornerShape(6.dp))
-                        .clickable(onClick = onClick)
-                        .padding(horizontal = 4.dp, vertical = 5.dp)
+                color = if (selectedForDelete) {
+                    MaterialTheme.colorScheme.onErrorContainer
                 } else {
-                    Modifier
+                    MaterialTheme.colorScheme.onSurface
                 },
+                maxLines = 1,
             )
-            Box(
-                modifier = Modifier
-                    .size(28.dp)
-                    .clip(RoundedCornerShape(50))
-                    .clickable(onClick = onRemove),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = "×",
-                    fontSize = 15.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
         }
     }
 }

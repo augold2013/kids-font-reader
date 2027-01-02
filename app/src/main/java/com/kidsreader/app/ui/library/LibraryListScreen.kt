@@ -172,8 +172,10 @@ fun LibraryListScreen(
                             items(libraries, key = { it.id }) { lib ->
                                 LibraryCard(
                                     library = lib,
-                                    onClick = { scope.launch { repo.setActive(lib.id) } },
-                                    onEdit = { onOpenLibrary(lib.id) },
+                                    onClick = {
+                                        scope.launch { repo.setActive(lib.id) }
+                                        onOpenLibrary(lib.id)
+                                    },
                                     onRename = { renameTarget = lib },
                                     onDelete = { deleteTarget = lib },
                                     modifier = Modifier.animateItem(),
@@ -261,7 +263,7 @@ fun LibraryListScreen(
                         ) { Text("AI 设置", fontSize = 14.sp) }
                         Spacer(Modifier.weight(1f))
                         Text(
-                            text = "点左侧字库卡片可切换为「当前」；点「编辑」可增删内容。",
+                            text = "点左侧字库卡片即可进入字库增删内容，并设为「当前」字库。",
                             fontSize = 12.sp,
                             lineHeight = 18.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -287,8 +289,10 @@ fun LibraryListScreen(
                         items(libraries, key = { it.id }) { lib ->
                             LibraryCard(
                                 library = lib,
-                                onClick = { scope.launch { repo.setActive(lib.id) } },
-                                onEdit = { onOpenLibrary(lib.id) },
+                                onClick = {
+                                    scope.launch { repo.setActive(lib.id) }
+                                    onOpenLibrary(lib.id)
+                                },
                                 onRename = { renameTarget = lib },
                                 onDelete = { deleteTarget = lib },
                                 modifier = Modifier.animateItem(),
@@ -379,7 +383,6 @@ private fun EmptyLibraries(onCreate: () -> Unit) {
 private fun LibraryCard(
     library: Library,
     onClick: () -> Unit,
-    onEdit: () -> Unit,
     onRename: () -> Unit,
     onDelete: () -> Unit,
     modifier: Modifier = Modifier,
@@ -455,7 +458,6 @@ private fun LibraryCard(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            TextButton(onClick = onEdit) { Text("编辑") }
             Box {
                 IconButton(onClick = { menu = true }) {
                     Text("⋮", fontSize = 20.sp)
