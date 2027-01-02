@@ -113,9 +113,8 @@ private data class TokenBox(
  *
  * @param onHighlightAnchorChange 高亮首个命中 token 的顶部 y 坐标（相对本视图，像素）；无高亮时为 null。
  *                                供阅读页在长文中自动滚动跟随朗读位置。
- * @param onLongPressOutOfLibrary 长按到「字库外」的汉字/单词时回调其正文文本（不含标注），供调用方弹出「添加到字库」。
- * @param onTapCharacter 点击到单个中文汉字（正文或标题的 [TokenKind.CJK] token）时回调该字，供调用方弹出田字格卡片；
- *                       英文单词、标点、空白、数字不触发。与长按、朗读高亮手势互不冲突。
+ * @param onOutOfLibraryClick 点按或长按到「字库外」的汉字/单词（即带下划线的 token）时回调其正文文本（不含标注），
+ *                            供调用方弹出「添加到字库」；字库内的字/词与标点、空白、数字不画下划线也不触发任何动作。
  */
 @Composable
 fun AnnotatedReadingView(
@@ -125,8 +124,7 @@ fun AnnotatedReadingView(
     modifier: Modifier = Modifier,
     highlight: TtsHighlight? = null,
     onHighlightAnchorChange: ((Float?) -> Unit)? = null,
-    onLongPressOutOfLibrary: ((String) -> Unit)? = null,
-    onTapCharacter: ((String) -> Unit)? = null,
+    onOutOfLibraryClick: ((String) -> Unit)? = null,
 ) {
     val textMeasurer = rememberTextMeasurer()
     val density = LocalDensity.current
@@ -203,9 +201,9 @@ fun AnnotatedReadingView(
         }
         val highlightColor = palette.annotation.copy(alpha = 0.28f)
 
-        // 可点击提示：给每个中文单字下方画一条浅色圆角下划线，让用户一眼看出「字可以点」
-        val tapHintBoxes = remember(tokenBoxes, onTapCharacter != null) {
-            if (onTapCharacter == null) emptyList() else tokenBoxes.filter { it.kind == TokenKind.CJK }
+        // 可点击提示：只给「字库外」的字/词（outOfLibrary）下方画浅色圆角下划线，提示点按可添加到字库
+        val tapHintBoxes = remember(tokenBoxes) {
+            tokenBoxes.filter { it.outOfLibrary }
         }
         val tapHintStroke = with(density) { 2.dp.toPx() }
         val tapHintColor = palette.annotation.copy(alpha = if (palette.isDark) 0.55f else 0.38f)
@@ -215,37 +213,32 @@ fun AnnotatedReadingView(
         LaunchedEffect(anchor) {
             currentOnAnchor?.invoke(anchor)
         }
-        val currentOnLongPress by rememberUpdatedState(onLongPressOutOfLibrary)
-        val currentOnTapCharacter by rememberUpdatedState(onTapCharacter)
+        val currentOnOutOfLibraryClick by rememberUpdatedState(onOutOfLibraryClick)
 
         Canvas(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(with(density) { layout.heightPx.toDp() })
                 .pointerInput(tokenBoxes) {
+                    fun hitOutOfLibrary(pos: Offset): TokenBox? = tokenBoxes.firstOrNull { box ->
+                        box.outOfLibrary &&
+                            pos.x >= box.left && pos.x <= box.right &&
+                            pos.y >= box.top && pos.y <= box.bottom
+                    }
                     detectTapGestures(
                         onTap = { pos ->
-                            if (currentOnTapCharacter != null) {
-                                // 仅命中中文单字 token（标题与正文一致）；英文单词/标点/数字不弹卡
-                                val hit = tokenBoxes.firstOrNull { box ->
-                                    box.kind == TokenKind.CJK &&
-                                        pos.x >= box.left && pos.x <= box.right &&
-                                        pos.y >= box.top && pos.y <= box.bottom
-                                }
-                                if (hit != null) {
-                                    currentOnTapCharacter?.invoke(hit.text)
-                                }
+                            // 仅命中字库外的字/词；字库内文字与标点/空白/数字不弹任何内容
+                            if (currentOnOutOfLibraryClick != null) {
+                                hitOutOfLibrary(pos)?.let { hit -> currentOnOutOfLibraryClick?.invoke(hit.text) }
                             }
                         },
                         onLongPress = { pos ->
-                            val hit = tokenBoxes.firstOrNull { box ->
-                                box.outOfLibrary &&
-                                    pos.x >= box.left && pos.x <= box.right &&
-                                    pos.y >= box.top && pos.y <= box.bottom
-                            }
-                            if (hit != null) {
-                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                currentOnLongPress?.invoke(hit.text)
+                            if (currentOnOutOfLibraryClick != null) {
+                                val hit = hitOutOfLibrary(pos)
+                                if (hit != null) {
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    currentOnOutOfLibraryClick?.invoke(hit.text)
+                                }
                             }
                         },
                     )

@@ -18,6 +18,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -35,6 +36,7 @@ import com.kidsreader.app.ui.library.LibraryEditScreen
 import com.kidsreader.app.ui.library.LibraryListScreen
 import com.kidsreader.app.ui.settings.AiSettingsScreen
 import com.kidsreader.app.ui.theme.Motion
+import kotlinx.coroutines.launch
 
 sealed interface Screen {
     data object LibraryList : Screen
@@ -59,6 +61,7 @@ fun KidsReaderRoot() {
         (context.applicationContext as KidsReaderApp).container
     }
     val repository = container.repository
+    val scope = rememberCoroutineScope()
     LaunchedEffect(Unit) { repository.refresh() }
 
     var backStack by remember { mutableStateOf<List<Screen>>(listOf(Screen.LibraryList)) }
@@ -111,6 +114,7 @@ fun KidsReaderRoot() {
                     repository = repository,
                     libraryId = current.libraryId,
                     onBack = { pop() },
+                    pinyinProvider = container.pinyinProvider,
                 )
 
                 Screen.Generate -> GenerateSetupScreen(
@@ -169,21 +173,38 @@ fun KidsReaderRoot() {
                     collectionName = current.collectionName,
                     onBack = { pop() },
                     onOpen = { article: SavedArticle ->
-                        val report = GeneratorValidator.validate(article.request, article.output)
-                        push(
-                            Screen.GenResult(
-                                request = article.request,
-                                outcome = GenerationOutcome.Success(
-                                    request = article.request,
-                                    output = article.output,
-                                    report = report,
-                                    attempts = article.attempts,
-                                    acceptedManually = article.acceptedManually,
+                        scope.launch {
+                            // 打开文章时按字库当前最新条目重新匹配（生成后新加入字库的字也会按字库内样式显示）
+                            val refreshed = runCatching {
+                                repository.refresh()
+                                val knownIds = repository.libraries.value.map { it.id }.toSet()
+                                val latestByLibrary = HashMap<String, List<String>>()
+                                val ids = article.request.effectiveSources()
+                                    .map { it.libraryId }
+                                    .distinct()
+                                for (id in ids) {
+                                    if (id.isNotBlank() && id in knownIds) {
+                                        latestByLibrary[id] = repository.entries(id).map { it.display }
+                                    }
+                                }
+                                article.request.refreshedWithLibraryEntries(latestByLibrary)
+                            }.getOrDefault(article.request)
+                            val report = GeneratorValidator.validate(refreshed, article.output)
+                            push(
+                                Screen.GenResult(
+                                    request = refreshed,
+                                    outcome = GenerationOutcome.Success(
+                                        request = refreshed,
+                                        output = article.output,
+                                        report = report,
+                                        attempts = article.attempts,
+                                        acceptedManually = article.acceptedManually,
+                                    ),
+                                    saveHistory = false,
+                                    readingNote = "文章库回看",
                                 ),
-                                saveHistory = false,
-                                readingNote = "文章库回看",
-                            ),
-                        )
+                            )
+                        }
                     },
                 )
 

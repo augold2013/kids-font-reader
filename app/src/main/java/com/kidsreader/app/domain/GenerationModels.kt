@@ -89,6 +89,30 @@ data class GenRequest(
         return copy(entries = newEntries, sources = newSources)
     }
 
+    /**
+     * 用字库当前的最新条目刷新请求里的字库匹配快照（用于打开「文章库」文章时重新匹配字库）：
+     * - [currentEntriesByLibraryId]：字库 id -> 当前条目（display）列表；
+     * - 只有出现在该映射中的字库会更新，未出现的字库（如已删除）保留原快照；
+     * - 单字库旧记录（[sources] 为空）只更新 [entries]；多字库记录逐个更新 [sources] 并按来源顺序重新合并 [entries]；
+     * - 没有任何变化时返回 `this`。
+     */
+    fun refreshedWithLibraryEntries(currentEntriesByLibraryId: Map<String, List<String>>): GenRequest {
+        if (currentEntriesByLibraryId.isEmpty()) return this
+        if (sources.isEmpty()) {
+            if (libraryId.isBlank()) return this
+            val latest = currentEntriesByLibraryId[libraryId] ?: return this
+            return if (latest == entries) this else copy(entries = latest)
+        }
+        val updatedSources = sources.map { source ->
+            val latest = currentEntriesByLibraryId[source.libraryId]
+            if (latest != null && latest != source.entries) source.copy(entries = latest) else source
+        }
+        if (updatedSources == sources) return this
+        val merged = LinkedHashSet<String>()
+        for (source in updatedSources) merged.addAll(source.entries)
+        return copy(entries = merged.toList(), sources = updatedSources)
+    }
+
     val unitLabel: String
         get() = when (lengthUnit) {
             LengthUnit.SENTENCES -> "句"

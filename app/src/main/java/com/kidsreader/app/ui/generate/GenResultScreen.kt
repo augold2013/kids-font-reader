@@ -72,7 +72,6 @@ import com.kidsreader.app.core.layout.AnnotatedDocument
 import com.kidsreader.app.core.model.Language
 import com.kidsreader.app.core.model.Library
 import com.kidsreader.app.core.model.ReadingSettings
-import com.kidsreader.app.core.text.PinyinProvider
 import com.kidsreader.app.core.tts.TtsHighlight
 import com.kidsreader.app.core.tts.TtsLanguage
 import com.kidsreader.app.core.tts.TtsPlayer
@@ -90,7 +89,6 @@ import com.kidsreader.app.export.PdfExporter
 import com.kidsreader.app.export.PrintHelper
 import com.kidsreader.app.export.toExportColors
 import com.kidsreader.app.ui.article.SaveToArticleLibraryDialog
-import com.kidsreader.app.ui.character.RememberCharacterCardHost
 import com.kidsreader.app.ui.components.AdaptiveContent
 import com.kidsreader.app.ui.components.BackButton
 import com.kidsreader.app.ui.components.ReaderButton
@@ -139,7 +137,7 @@ fun GenResultScreen(
     val scrollState = rememberScrollState()
     var exportBusy by remember { mutableStateOf<String?>(null) }
     var exportNotice by remember { mutableStateOf<ExportNotice?>(null) }
-    // 长按字库外条目 -> 弹出「添加到字库」；已加入的条目记录 token -> (字库 id, 字库名)
+    // 点按字库外（带下划线）条目 -> 弹出「添加到字库」；已加入的条目记录 token -> (字库 id, 字库名)
     var addTokenTarget by remember { mutableStateOf<String?>(null) }
     var addedByToken by remember { mutableStateOf<Map<String, Pair<String, String>>>(emptyMap()) }
     var showSaveArticleDialog by remember { mutableStateOf(false) }
@@ -190,10 +188,10 @@ fun GenResultScreen(
 
     val successOutcome = outcome as? GenerationOutcome.Success
 
-    // 重新生成 / 视为合格会切换 outcome，之前「长按加入字库」的临时标记作废
+    // 重新生成 / 视为合格会切换 outcome，之前「点按加入字库」的临时标记作废
     LaunchedEffect(outcome) { addedByToken = emptyMap() }
 
-    // 把长按加入字库的条目并入请求快照，使该条目不再按「字库外」标注，并沿用目标字库的颜色/标注样式
+    // 把点按加入字库的条目并入请求快照，使该条目不再按「字库外」标注，并沿用目标字库的颜色/标注样式
     val effectiveRequest: GenRequest? = remember(successOutcome?.request, addedByToken) {
         var r = successOutcome?.request
         addedByToken.forEach { (token, lib) -> r = r?.withAddedEntry(lib.first, lib.second, token) }
@@ -482,8 +480,7 @@ fun GenResultScreen(
                             scrollState = scrollState,
                             fromHistory = !saveHistory,
                             note = readingNote,
-                            pinyinProvider = container.pinyinProvider,
-                            onLongPressOutOfLibrary = { token -> addTokenTarget = token },
+                            onOutOfLibraryClick = { token -> addTokenTarget = token },
                         )
                         Spacer(Modifier.height(24.dp))
                     }
@@ -586,8 +583,7 @@ fun GenResultScreen(
                                             scrollState = scrollState,
                                             fromHistory = !saveHistory,
                                             note = readingNote,
-                                            pinyinProvider = container.pinyinProvider,
-                                            onLongPressOutOfLibrary = { token -> addTokenTarget = token },
+                                            onOutOfLibraryClick = { token -> addTokenTarget = token },
                                         )
                                         Spacer(Modifier.height(12.dp))
                                         SuccessInfoSection(
@@ -653,7 +649,7 @@ fun GenResultScreen(
         }
     }
 
-    // 长按字库外字/词 -> 选择要加入的字库
+    // 点按字库外字/词 -> 选择要加入的字库
     val addTarget = addTokenTarget
     if (addTarget != null) {
         val lang = (effectiveRequest ?: successOutcome?.request ?: initialRequest).language
@@ -686,7 +682,7 @@ fun GenResultScreen(
     }
 }
 
-/** 长按字库外条目后弹出：选择要加入的字库（同语言）。 */
+/** 点按字库外条目后弹出：选择要加入的字库（同语言）。 */
 @Composable
 private fun AddToLibraryDialog(
     token: String,
@@ -806,10 +802,8 @@ private fun ReadingSection(
     highlight: TtsHighlight?,
     scrollState: ScrollState,
     fromHistory: Boolean,
-    pinyinProvider: PinyinProvider,
     note: String? = null,
-    annotationJson: String? = null,
-    onLongPressOutOfLibrary: ((String) -> Unit)? = null,
+    onOutOfLibraryClick: ((String) -> Unit)? = null,
 ) {
     val density = LocalDensity.current
     var readerTopPx by remember { mutableFloatStateOf(0f) }
@@ -843,29 +837,23 @@ private fun ReadingSection(
                 readerTopPx = coordinates.positionInParent().y
             },
     ) {
-        RememberCharacterCardHost(
-            annotationJson = annotationJson,
-            pinyinProvider = pinyinProvider,
-        ) { onCharacterClick ->
-            AnnotatedReadingView(
-                document = document,
-                settings = settings,
-                palette = palette,
-                highlight = highlight,
-                onHighlightAnchorChange = { anchor -> highlightAnchorPx = anchor },
-                onLongPressOutOfLibrary = onLongPressOutOfLibrary,
-                onTapCharacter = onCharacterClick,
-                modifier = Modifier.padding(
-                    horizontal = settings.marginHorizontalDp.dp,
-                    vertical = 18.dp,
-                ),
-            )
-        }
+        AnnotatedReadingView(
+            document = document,
+            settings = settings,
+            palette = palette,
+            highlight = highlight,
+            onHighlightAnchorChange = { anchor -> highlightAnchorPx = anchor },
+            onOutOfLibraryClick = onOutOfLibraryClick,
+            modifier = Modifier.padding(
+                horizontal = settings.marginHorizontalDp.dp,
+                vertical = 18.dp,
+            ),
+        )
     }
     Spacer(Modifier.height(8.dp))
     Text(
         text = (note ?: if (fromHistory) "历史记录回看" else "已自动保存到历史记录") +
-            " · 点带下划线的汉字看田字格与组词 · 长按字库外的字/词可添加到字库 · 点右上角「Aa」可调整字号、标注字号、行高、字距、段距、页边距与护眼/夜间模式",
+            " · 点带下划线的字/词可添加到字库 · 点右上角「Aa」可调整字号、标注字号、行高、字距、段距、页边距与护眼/夜间模式",
         fontSize = 12.sp,
         lineHeight = 17.sp,
         color = palette.muted,

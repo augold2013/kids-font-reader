@@ -66,7 +66,10 @@ import com.kidsreader.app.core.model.AddResult
 import com.kidsreader.app.core.model.Entry
 import com.kidsreader.app.core.model.Language
 import com.kidsreader.app.core.model.Library
+import com.kidsreader.app.core.text.PinyinProvider
 import com.kidsreader.app.data.LibraryRepository
+import com.kidsreader.app.ui.character.CharacterCardForChar
+import com.kidsreader.app.ui.character.WordProvider
 import com.kidsreader.app.ui.components.AdaptiveContent
 import com.kidsreader.app.ui.components.BackButton
 import com.kidsreader.app.ui.components.ReaderButton
@@ -88,6 +91,7 @@ fun LibraryEditScreen(
     repository: LibraryRepository,
     libraryId: String,
     onBack: () -> Unit,
+    pinyinProvider: PinyinProvider = remember { PinyinProvider() },
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -106,8 +110,14 @@ fun LibraryEditScreen(
     var reloadKey by remember { mutableIntStateOf(0) }
     var removeTarget by remember { mutableStateOf<Entry?>(null) }
     var showTransfer by remember { mutableStateOf(false) }
+    // 短按中文字块弹出的组词田字格卡片（仅中文库；英文单词不弹中文卡片）
+    var cardChar by remember { mutableStateOf<String?>(null) }
 
     val language = library?.language ?: Language.ZH
+
+    LaunchedEffect(Unit) {
+        WordProvider.loadLocal(context.applicationContext)
+    }
 
     LaunchedEffect(libraryId, reloadKey, libraries) {
         if (library == null) return@LaunchedEffect
@@ -305,7 +315,9 @@ fun LibraryEditScreen(
                     }
                     Spacer(Modifier.height(14.dp))
                     Text(
-                        text = "提示：点字块右侧的 × 可删除该条目；重复内容会自动去重。",
+                        text = if (language == Language.ZH)
+                            "提示：点字块可看田字格与组词，点右侧的 × 可删除该条目；重复内容会自动去重。"
+                        else "提示：点字块右侧的 × 可删除该条目；重复内容会自动去重。",
                         fontSize = 12.sp,
                         lineHeight = 18.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -347,6 +359,11 @@ fun LibraryEditScreen(
                                 EntryChip(
                                     display = entry.display,
                                     onRemove = { removeTarget = entry },
+                                    onClick = if (language == Language.ZH) {
+                                        { cardChar = entry.display }
+                                    } else {
+                                        null
+                                    },
                                     modifier = Modifier.animateItem(),
                                 )
                             }
@@ -454,6 +471,11 @@ fun LibraryEditScreen(
                                 EntryChip(
                                     display = entry.display,
                                     onRemove = { removeTarget = entry },
+                                    onClick = if (language == Language.ZH) {
+                                        { cardChar = entry.display }
+                                    } else {
+                                        null
+                                    },
                                     modifier = Modifier.animateItem(),
                                 )
                             }
@@ -577,6 +599,15 @@ fun LibraryEditScreen(
             },
         )
     }
+
+    // 短按中文字块：弹出组词田字格卡片（可朗读该字）
+    cardChar?.let { ch ->
+        CharacterCardForChar(
+            char = ch,
+            pinyinProvider = pinyinProvider,
+            onDismiss = { cardChar = null },
+        )
+    }
 }
 
 @Composable
@@ -645,7 +676,12 @@ private fun TransferLibraryDialog(
 }
 
 @Composable
-private fun EntryChip(display: String, onRemove: () -> Unit, modifier: Modifier = Modifier) {
+private fun EntryChip(
+    display: String,
+    onRemove: () -> Unit,
+    modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null,
+) {
     val interaction = remember { MutableInteractionSource() }
     val scale = rememberPressScale(interaction, pressedScale = 0.93f)
     Surface(
@@ -666,6 +702,14 @@ private fun EntryChip(display: String, onRemove: () -> Unit, modifier: Modifier 
                 fontSize = 17.sp,
                 color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
+                modifier = if (onClick != null) {
+                    Modifier
+                        .clip(RoundedCornerShape(6.dp))
+                        .clickable(onClick = onClick)
+                        .padding(horizontal = 4.dp, vertical = 5.dp)
+                } else {
+                    Modifier
+                },
             )
             Box(
                 modifier = Modifier

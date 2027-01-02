@@ -12,6 +12,7 @@ import com.kidsreader.app.domain.ParsedOutput
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -269,6 +270,69 @@ class AnnotatedDocumentBuilderTest {
         assertFalse(enTokens.first { it.text == "ran" }.outOfLibrary) // 已加入字库
         assertFalse(enTokens.first { it.text == "The" }.outOfLibrary) // 功能词
         assertFalse(enTokens.first { it.text == "cat" }.outOfLibrary)
+    }
+
+    @Test
+    fun refreshedWithLibraryEntriesMakesLaterAddedCharInLibrary() {
+        // 生成时「一」不在字库：按字库外显示（标注拼音、outOfLibrary=true）
+        val base = zhRequest(entries = listOf("小", "明"), allow = true)
+        val out = ParsedOutput(
+            title = "小明",
+            paragraphs = listOf("小明一。"),
+            readings = mapOf("一" to "yī"),
+        )
+        val before = builder.build(out, base).paragraphs.flatten().first { it.text == "一" }
+        assertTrue(before.outOfLibrary)
+        assertEquals("yī", before.annotation)
+        assertNull(before.colorArgb)
+
+        // 之后把「一」加入该字库：再次打开文章（刷新请求条目）后按字库内样式显示
+        val refreshed = base.refreshedWithLibraryEntries(mapOf("lib-zh" to listOf("小", "明", "一")))
+        assertTrue("一" in refreshed.entries)
+        val after = builder.build(out, refreshed).paragraphs.flatten().first { it.text == "一" }
+        assertFalse(after.outOfLibrary)
+        assertNull(after.annotation)
+        // 与字库内其他字样式一致（颜色都继承来源字库）
+        val small = builder.build(out, refreshed).paragraphs.flatten().first { it.text == "小" }
+        assertEquals(small.colorArgb, after.colorArgb)
+    }
+
+    @Test
+    fun refreshedWithLibraryEntriesUpdatesMultiLibrarySourcesAndKeepsOthers() {
+        val sources = listOf(
+            LibrarySource("lib-1", "一年级", listOf("小", "明"), colorArgb = 0xFF2E8B57.toInt(), annotate = false),
+            LibrarySource("lib-2", "二年级", listOf("看"), colorArgb = 0xFF3366CC.toInt(), annotate = false),
+        )
+        val base = GenRequest(
+            language = Language.ZH,
+            libraryId = "lib-1,lib-2",
+            libraryName = "一年级、二年级",
+            entries = listOf("小", "明", "看"),
+            allowOutOfLibrary = true,
+            targetRatio = 0.1,
+            genType = GenType.ARTICLE,
+            lengthUnit = LengthUnit.CHARS,
+            targetValue = 10,
+            sources = sources,
+        )
+        // 映射只包含 lib-2 的最新条目（新增「一」）；lib-1 未出现，保持原快照
+        val refreshed = base.refreshedWithLibraryEntries(mapOf("lib-2" to listOf("看", "一")))
+        assertEquals(listOf("小", "明", "看", "一"), refreshed.entries)
+        assertEquals(listOf("小", "明"), refreshed.effectiveSources().first { it.libraryId == "lib-1" }.entries)
+        val lib2 = refreshed.effectiveSources().first { it.libraryId == "lib-2" }
+        assertEquals(listOf("看", "一"), lib2.entries)
+        assertEquals(0xFF3366CC.toInt(), lib2.colorArgb)
+
+        val out = ParsedOutput(title = "", paragraphs = listOf("小明看一。"), readings = mapOf("一" to "yī"))
+        val token = builder.build(out, refreshed).paragraphs.flatten().first { it.text == "一" }
+        assertFalse(token.outOfLibrary)
+        assertEquals(0xFF3366CC.toInt(), token.colorArgb)
+        assertNull(token.annotation)
+
+        // 没有任何命中或条目未变化时返回同一实例
+        assertSame(base, base.refreshedWithLibraryEntries(emptyMap()))
+        assertSame(base, base.refreshedWithLibraryEntries(mapOf("lib-2" to listOf("看"))))
+        assertSame(base, base.refreshedWithLibraryEntries(mapOf("lib-unknown" to listOf("鸟"))))
     }
 
     @Test

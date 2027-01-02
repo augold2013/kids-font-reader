@@ -1,5 +1,6 @@
 package com.kidsreader.app.ui.character
 
+import android.widget.Toast
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -15,7 +16,9 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -42,6 +45,9 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.kidsreader.app.R
 import com.kidsreader.app.core.text.PinyinProvider
+import com.kidsreader.app.core.tts.TtsLanguage
+import com.kidsreader.app.core.tts.TtsPlayer
+import com.kidsreader.app.ui.components.ReaderButton
 
 /**
  * 内置楷体字型：霞鹜文楷 GB（LXGW WenKai GB Lite Regular，整包 ttf，SIL OFL 1.1 授权）。
@@ -127,9 +133,11 @@ fun TianZiGe(
 
 /**
  * 点击汉字后弹出的组词卡片：
- * 纵向居中排列 = 顶部拼音（20sp，#666，高 24dp）→ 田字格楷体大字（120dp）→ 组词（16sp，#333，行高 22sp，词间两空格）。
+ * 纵向居中排列 = 顶部拼音（20sp，#666，高 24dp）→ 田字格楷体大字（120dp）→ 组词（16sp，#333，行高 22sp，词间两空格）
+ * → 底部「朗读」按钮（只朗读这个汉字，不朗读组词）。
  *
  * 点击卡片外部空白或按返回键关闭；卡片内容区吞掉点击事件防止误关。
+ * 卡片退场时释放系统 TTS 引擎；引擎缺失或朗读失败通过 Toast 提示。
  */
 @Composable
 fun TianZiGeCard(
@@ -138,6 +146,17 @@ fun TianZiGeCard(
     words: List<String>,
     onDismiss: () -> Unit,
 ) {
+    val context = LocalContext.current
+    val speaker = remember(context) { TtsPlayer(context) }
+    val ttsError by speaker.errorMessage.collectAsState()
+    LaunchedEffect(ttsError) {
+        val msg = ttsError ?: return@LaunchedEffect
+        Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+        speaker.clearError()
+    }
+    DisposableEffect(speaker) {
+        onDispose { speaker.shutdown() }
+    }
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false),
@@ -182,9 +201,58 @@ fun TianZiGeCard(
                     color = if (words.isEmpty()) Color(0xFF999999) else Color(0xFF333333),
                     textAlign = TextAlign.Center,
                 )
+                Spacer(Modifier.height(14.dp))
+                ReaderButton(
+                    onClick = { speaker.play(char, TtsLanguage.ZH) },
+                    height = 40.dp,
+                    shape = RoundedCornerShape(20.dp),
+                ) {
+                    Text("朗读", fontSize = 15.sp)
+                }
             }
         }
     }
+}
+
+/**
+ * 为单个汉字弹出 [TianZiGeCard]（由调用方维护选中状态，如字库页点字块、阅读页点字库外文字等）：
+ * - 首次弹出时在后台（[WordProvider.loadLocal] 内部切到 IO）加载一次本地组词词库并缓存；
+ * - 拼音走 [PinyinProvider]，组词按「AI 回传优先 + 本地词库兜底，去重取前 6 个」。
+ *
+ * @param annotationJson 可选：携带 AI 回传组词的标注 JSON（`words` 字段由 [WordProvider.parseAiWords] 解析）；
+ *                       当前生成链路没有该字段时传 null，仅使用本地完整词库。
+ * @param pinyinProvider 拼音数据源（与正文标注一致）。
+ */
+@Composable
+fun CharacterCardForChar(
+    char: String,
+    annotationJson: String? = null,
+    pinyinProvider: PinyinProvider = remember { PinyinProvider() },
+    onDismiss: () -> Unit,
+) {
+    val context = LocalContext.current
+    var localLoaded by remember { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) {
+        WordProvider.loadLocal(context.applicationContext)
+        localLoaded = true
+    }
+
+    val pinyin = remember(char, pinyinProvider) {
+        pinyinProvider.resolve(char).readingAt(0)?.takeIf { it.isNotBlank() }
+    }
+    val words = remember(char, localLoaded, annotationJson) {
+        WordProvider.wordsFor(
+            char = char,
+            aiWords = WordProvider.parseAiWords(annotationJson, char),
+        )
+    }
+    TianZiGeCard(
+        char = char,
+        pinyin = pinyin,
+        words = words,
+        onDismiss = onDismiss,
+    )
 }
 
 /**
@@ -197,7 +265,7 @@ fun TianZiGeCard(
  * @param annotationJson 可选：携带 AI 回传组词的标注 JSON（`words` 字段由 [WordProvider.parseAiWords] 解析）；
  *                       当前生成链路没有该字段时传 null，仅使用本地完整词库。
  * @param pinyinProvider 与正文标注一致的拼音数据源。
- * @param content 阅读内容，回调参数为「点击了某个中文单字」。
+ * @param content 内容区，回调参数为「点击了某个中文单字」。
  */
 @Composable
 fun RememberCharacterCardHost(
@@ -207,11 +275,9 @@ fun RememberCharacterCardHost(
 ) {
     val context = LocalContext.current
     var selected by remember { mutableStateOf<String?>(null) }
-    var localLoaded by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
         WordProvider.loadLocal(context.applicationContext)
-        localLoaded = true
     }
 
     val onCharacterClick: (String) -> Unit = remember {
@@ -222,19 +288,10 @@ fun RememberCharacterCardHost(
 
     val ch = selected
     if (ch != null) {
-        val pinyin = remember(ch, pinyinProvider) {
-            pinyinProvider.resolve(ch).readingAt(0)?.takeIf { it.isNotBlank() }
-        }
-        val words = remember(ch, localLoaded, annotationJson) {
-            WordProvider.wordsFor(
-                char = ch,
-                aiWords = WordProvider.parseAiWords(annotationJson, ch),
-            )
-        }
-        TianZiGeCard(
+        CharacterCardForChar(
             char = ch,
-            pinyin = pinyin,
-            words = words,
+            annotationJson = annotationJson,
+            pinyinProvider = pinyinProvider,
             onDismiss = { selected = null },
         )
     }
