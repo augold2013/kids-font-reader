@@ -4,7 +4,7 @@
 
 小字库是一款 **Android 离线优先** 的儿童阅读材料生成 App（Kotlin + Jetpack Compose）。家长在本地管理中 / 英文字库，把「字库内容、目标篇幅、字库外比例、主题」编译成强约束 Prompt，调用**你自己配置的 OpenAI 兼容接口**生成文章；客户端用确定性校验器复核结果（字库外比例、篇幅、安全禁词、逐字对齐），不合格自动带着具体原因重试；通过后渲染为「正文 + 拼音 / 音标逐字对齐」的阅读页，支持系统朗读逐字高亮，并可导出 PDF / 图片 / 打印。
 
-- 版本：**1.1.0**
+- 版本：**1.1.1**
 - 许可证：[MIT License](LICENSE)（内置字体与词库等第三方组件见文末「许可证」）
 - 包名：`com.kidsreader.app`
 - 系统要求：Android 8.0+（minSdk 26），targetSdk 37
@@ -238,7 +238,7 @@ kids-font-reader/
 ## 文档
 
 - [`PLAN.md`](PLAN.md)：需求对照、技术选型、里程碑 M0–M9 的实现与验收记录
-- [`CHANGELOG.md`](CHANGELOG.md)：版本更新日志（v1.1.0 内容可直接作为 GitHub Release 说明）
+- [`CHANGELOG.md`](CHANGELOG.md)：版本更新日志（最新版本内容可直接作为 GitHub Release 说明）
 - [`docs/`](docs/)：各阶段界面截图、导出 PDF / PNG 样例
 
 ---
